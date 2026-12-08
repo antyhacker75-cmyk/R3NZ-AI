@@ -3,10 +3,16 @@ import { streamFreeModel } from "../lib/freemodel.js";
 import {
   sendTelegramMessage,
   editTelegramMessage,
-  getTelegramFile
+  getTelegramFile,
+  markdownToTelegramHtml,
+  splitTelegramHtml
 } from "../lib/telegram.js";
 
 const sql = () => neon(process.env.DATABASE_URL);
+
+function escapeTelegramHtml(value) {
+  return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
 
 function response(statusCode, body = "ok") {
   return { statusCode, headers: { "content-type": "text/plain; charset=utf-8" }, body };
@@ -44,26 +50,49 @@ export default async function handler(req, res) {
     const chatId = String(message.chat.id);
     const username = message.from.username || null;
     const firstName = message.from.first_name || "Telegram user";
+    const lastName = message.from.last_name || null;
+    const languageCode = message.from.language_code || null;
+    const isPremium = Boolean(message.from.is_premium);
     const imageId = imageFileId(message);
     const text = String(message.text || message.caption || (imageId ? "Please analyze this image and describe what you see." : "")).trim().slice(0, 12000);
     if (!text) return res.status(200).send("ignored");
 
     await db`
-      INSERT INTO users (telegram_id, username, first_name, status)
-      VALUES (${telegramId}, ${username}, ${firstName}, 'pending')
+      INSERT INTO users (telegram_id, username, first_name, last_name, language_code, is_premium, status)
+      VALUES (${telegramId}, ${username}, ${firstName}, ${lastName}, ${languageCode}, ${isPremium}, 'pending')
       ON CONFLICT (telegram_id) DO UPDATE SET
         username = EXCLUDED.username,
         first_name = EXCLUDED.first_name,
+        last_name = EXCLUDED.last_name,
+        language_code = EXCLUDED.language_code,
+        is_premium = EXCLUDED.is_premium,
         updated_at = NOW()
     `;
 
     if (text.startsWith("/start") || text.startsWith("/help")) {
       await sendTelegramMessage(chatId,
-        "Welcome to R3NZ-AI.\n\nSend a text message or image to chat with the AI once an administrator approves your account.\nCommands: /start, /help, /clear, /model");
+        "Welcome to R3NZ-AI.\n\nSend a text message or image to chat with the AI once an administrator approves your account.\nCommands: /start, /help, /profile, /clear, /model");
       return res.status(200).send("ok");
     }
 
-    const [user] = await db`SELECT status FROM users WHERE telegram_id = ${telegramId} LIMIT 1`;
+    const [user] = await db`SELECT status, telegram_id, username, first_name, last_name, language_code, is_premium FROM users WHERE telegram_id = ${telegramId} LIMIT 1`;
+
+    if (text === "/profile" || text === "/whoami") {
+      const displayName = [user?.first_name, user?.last_name].filter(Boolean).join(" ") || firstName;
+      const profileHtml = [
+        "<b>Your Telegram profile</b>",
+        `<b>Name:</b> ${escapeTelegramHtml(displayName)}`,
+        `<b>Username:</b> ${user?.username ? "@" + escapeTelegramHtml(user.username) : "Not set"}`,
+        `<b>Account ID:</b> <code>${escapeTelegramHtml(user?.telegram_id || telegramId)}</code>`,
+        `<b>Language:</b> ${escapeTelegramHtml(user?.language_code || "Not provided")}`,
+        `<b>Telegram Premium:</b> ${user?.is_premium ? "Yes" : "Not reported"}`,
+        "",
+        "<i>Telegram does not provide profile bio text to standard bots.</i>"
+      ].join("\\n");
+      await sendTelegramMessage(chatId, profileHtml, { parseMode: "HTML" });
+      return res.status(200).send("profile");
+    }
+
     if (!user || user.status !== "approved") {
       await sendTelegramMessage(chatId, "Your account is awaiting administrator approval. Please try again later.");
       return res.status(200).send("pending");
@@ -119,7 +148,16 @@ export default async function handler(req, res) {
 
       answer = await streamFreeModel({
         model: settings.default_model,
-        systemPrompt: settings.system_prompt,
+        systemPrompt: [
+          settings.system_prompt,
+          "Current user profile (metadata provided by Telegram in this chat):",
+          `Telegram account ID: ${telegramId}`,
+          `Username: ${username ? "@" + username : "not set"}`,
+          `Display name: ${[firstName, lastName].filter(Boolean).join(" ")}`,
+          `Language code: ${languageCode || "not provided"}`,
+          `Telegram Premium: ${isPremium ? "yes" : "not reported"}`,
+          "Use this metadata only when relevant. Do not claim to know the user's bio, phone number, email, location, or other data that Telegram has not supplied."
+        ].join("\\n"),
         messages: history,
         onDelta: async partial => {
           const now = Date.now();
@@ -147,11 +185,10 @@ export default async function handler(req, res) {
 
     await db`INSERT INTO messages (telegram_id, role, content) VALUES (${telegramId}, 'assistant', ${answer})`;
 
-    if (answer.length <= 3900) {
-      await editTelegramMessage(chatId, liveMessage.message_id, answer || " ");
-    } else {
-      await editTelegramMessage(chatId, liveMessage.message_id, answer.slice(0, 3900));
-      await sendTelegramMessage(chatId, answer.slice(3900));
+    const formattedChunks = splitTelegramHtml(markdownToTelegramHtml(answer || " "));
+    await editTelegramMessage(chatId, liveMessage.message_id, formattedChunks[0], { parseMode: "HTML" });
+    for (const chunk of formattedChunks.slice(1)) {
+      await sendTelegramMessage(chatId, chunk, { parseMode: "HTML" });
     }
 
     return res.status(200).send("ok");
