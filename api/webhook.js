@@ -71,11 +71,11 @@ export default async function handler(req, res) {
 
     if (text.startsWith("/start") || text.startsWith("/help")) {
       await sendTelegramMessage(chatId,
-        "Welcome to R3NZ-AI.\n\nSend a text message or image to chat with the AI once an administrator approves your account.\nCommands: /start, /help, /profile, /clear, /model");
+        "Welcome to R3NZ-AI.\n\nSend a text message or image to chat with the AI once an administrator approves your account.\nCommands: /start, /help, /profile, /bio, /clear, /model");
       return res.status(200).send("ok");
     }
 
-    const [user] = await db`SELECT status, telegram_id, username, first_name, last_name, language_code, is_premium FROM users WHERE telegram_id = ${telegramId} LIMIT 1`;
+    const [user] = await db`SELECT status, telegram_id, username, first_name, last_name, language_code, is_premium, bio FROM users WHERE telegram_id = ${telegramId} LIMIT 1`;
 
     if (text === "/profile" || text === "/whoami") {
       const displayName = [user?.first_name, user?.last_name].filter(Boolean).join(" ") || firstName;
@@ -86,11 +86,29 @@ export default async function handler(req, res) {
         `<b>Account ID:</b> <code>${escapeTelegramHtml(user?.telegram_id || telegramId)}</code>`,
         `<b>Language:</b> ${escapeTelegramHtml(user?.language_code || "Not provided")}`,
         `<b>Telegram Premium:</b> ${user?.is_premium ? "Yes" : "Not reported"}`,
+        `<b>Bio shared with R3NZ-AI:</b> ${user?.bio ? escapeTelegramHtml(user.bio) : "Not set"}`,
         "",
-        "<i>Telegram does not provide profile bio text to standard bots.</i>"
-      ].join("\\n");
+        "<i>Telegram profile bio is not exposed to standard bots. Use /bio to share or update a bio with this bot.</i>"
+      ].join("\n");
       await sendTelegramMessage(chatId, profileHtml, { parseMode: "HTML" });
       return res.status(200).send("profile");
+    }
+
+    if (text === "/bio" || text.startsWith("/bio ")) {
+      const bioText = text.slice(4).trim();
+      if (!bioText) {
+        await sendTelegramMessage(chatId, user?.bio
+          ? `Your saved bio: ${user.bio}`
+          : "You have not set a bio. Use /bio followed by a short description.");
+      } else if (bioText.toLowerCase() === "clear") {
+        await db`UPDATE users SET bio = NULL, updated_at = NOW() WHERE telegram_id = ${telegramId}`;
+        await sendTelegramMessage(chatId, "Your shared bio has been cleared.");
+      } else {
+        const bio = bioText.slice(0, 500);
+        await db`UPDATE users SET bio = ${bio}, updated_at = NOW() WHERE telegram_id = ${telegramId}`;
+        await sendTelegramMessage(chatId, "Your bio has been saved for R3NZ-AI.");
+      }
+      return res.status(200).send("bio");
     }
 
     if (!user || user.status !== "approved") {
@@ -156,8 +174,9 @@ export default async function handler(req, res) {
           `Display name: ${[firstName, lastName].filter(Boolean).join(" ")}`,
           `Language code: ${languageCode || "not provided"}`,
           `Telegram Premium: ${isPremium ? "yes" : "not reported"}`,
-          "Use this metadata only when relevant. Do not claim to know the user's bio, phone number, email, location, or other data that Telegram has not supplied."
-        ].join("\\n"),
+          `User-shared bio: ${user?.bio || "not provided"}`,
+          "Use this metadata only when relevant. The bio is user-submitted to this bot, not fetched from Telegram. Do not claim to know the user's phone number, email, location, or other data that Telegram has not supplied."
+        ].join("\n"),
         messages: history,
         onDelta: async partial => {
           const now = Date.now();
