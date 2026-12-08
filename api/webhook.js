@@ -78,6 +78,10 @@ export default async function handler(req, res) {
     const [user] = await db`SELECT status, telegram_id, username, first_name, last_name, language_code, is_premium, bio FROM users WHERE telegram_id = ${telegramId} LIMIT 1`;
 
     if (text === "/profile" || text === "/whoami") {
+      if (message.chat.type !== "private") {
+        await sendTelegramMessage(chatId, "For privacy, use /profile in a private chat with R3NZ-AI.");
+        return res.status(200).send("profile_private_only");
+      }
       const displayName = [user?.first_name, user?.last_name].filter(Boolean).join(" ") || firstName;
       const profileHtml = [
         "<b>Your Telegram profile</b>",
@@ -174,8 +178,9 @@ export default async function handler(req, res) {
           `Display name: ${[firstName, lastName].filter(Boolean).join(" ")}`,
           `Language code: ${languageCode || "not provided"}`,
           `Telegram Premium: ${isPremium ? "yes" : "not reported"}`,
-          `User-shared bio: ${user?.bio || "not provided"}`,
-          "Use this metadata only when relevant. The bio is user-submitted to this bot, not fetched from Telegram. Do not claim to know the user's phone number, email, location, or other data that Telegram has not supplied."
+          `User-shared bio: ${message.chat.type === "private" ? (user?.bio || "not provided") : "withheld in group chats"}`,
+          `Chat type: ${message.chat.type || "unknown"}`,
+          "Use this metadata only when relevant. The bio is user-submitted to this bot, not fetched from Telegram. Never disclose the account ID or user-shared bio in group chats. Do not claim to know the user's phone number, email, location, or other data that Telegram has not supplied."
         ].join("\n"),
         messages: history,
         onDelta: async partial => {
