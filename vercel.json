@@ -1,6 +1,6 @@
 {
   "functions": {
-    "api/webhook.js": { "maxDuration": 30 },
+    "api/webhook.js": { "maxDuration": 60 },
     "api/admin.js": { "maxDuration": 15 }
   }
 }
