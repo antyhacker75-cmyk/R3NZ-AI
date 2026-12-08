@@ -173,7 +173,8 @@ export default async function handler(req, res) {
       return res.status(200).send("command");
     }
 
-    const wantsGeneratedFile = requestsGeneratedFile(text);\n    const originalRequest = text;\n    let attachedFileContext = "";
+    const wantsGeneratedFile = requestsGeneratedFile(text);
+    const originalRequest = text;\n    let attachedFileContext = "";
     if (uploadedDocument) {
       try {
         const fileBuffer = await downloadTelegramFile(uploadedDocument.file_id);
