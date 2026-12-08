@@ -11,6 +11,8 @@ A Telegram AI bot deployed as Vercel serverless functions. Uses FreeModel for ch
 - Admin can approve/block users, clear or remove users, change the model/system prompt, and enable/disable the bot
 - Per-user conversation context, `/clear`, `/model`, and `/help`
 - Telegram photo/image-document analysis on FreeModel models with Vision capability (5 MB image limit)
+- Document reading for TXT, Markdown, JSON, CSV, XML, source code, PDF, DOCX, and ZIP archives (10 MB upload limit; ZIP extraction is bounded)
+- File exports of the latest AI response as TXT, Markdown, JSON, CSV, PDF, or ZIP using `/export <format> [filename]`
 - Live response streaming by editing a temporary Telegram message as tokens arrive
 - Secrets are environment variables, not committed to the repository
 
