@@ -1,11 +1,25 @@
 import { neon } from "@neondatabase/serverless";
-import { askFreeModel } from "../lib/freemodel.js";
-import { sendTelegramMessage } from "../lib/telegram.js";
+import { streamFreeModel } from "../lib/freemodel.js";
+import {
+  sendTelegramMessage,
+  editTelegramMessage,
+  getTelegramFile
+} from "../lib/telegram.js";
 
 const sql = () => neon(process.env.DATABASE_URL);
 
 function response(statusCode, body = "ok") {
   return { statusCode, headers: { "content-type": "text/plain; charset=utf-8" }, body };
+}
+
+function imageFileId(message) {
+  if (Array.isArray(message.photo) && message.photo.length) {
+    return message.photo[message.photo.length - 1].file_id;
+  }
+  if (message.document?.file_id && message.document.mime_type?.startsWith("image/")) {
+    return message.document.file_id;
+  }
+  return null;
 }
 
 export default async function handler(req, res) {
@@ -24,15 +38,15 @@ export default async function handler(req, res) {
     if (!claimed.length) return res.status(200).send("duplicate");
 
     const message = update.message;
-    if (!message?.from || !message.chat || typeof message.text !== "string") {
-      return res.status(200).send("ignored");
-    }
+    if (!message?.from || !message.chat) return res.status(200).send("ignored");
 
     const telegramId = String(message.from.id);
     const chatId = String(message.chat.id);
     const username = message.from.username || null;
     const firstName = message.from.first_name || "Telegram user";
-    const text = message.text.trim().slice(0, 12000);
+    const imageId = imageFileId(message);
+    const text = String(message.text || message.caption || (imageId ? "Please analyze this image and describe what you see." : "")).trim().slice(0, 12000);
+    if (!text) return res.status(200).send("ignored");
 
     await db`
       INSERT INTO users (telegram_id, username, first_name, status)
@@ -45,7 +59,7 @@ export default async function handler(req, res) {
 
     if (text.startsWith("/start") || text.startsWith("/help")) {
       await sendTelegramMessage(chatId,
-        "Welcome to R3NZ-AI.\n\nSend a message to chat with the AI once an administrator approves your account.\nCommands: /start, /help, /clear, /model");
+        "Welcome to R3NZ-AI.\n\nSend a text message or image to chat with the AI once an administrator approves your account.\nCommands: /start, /help, /clear, /model");
       return res.status(200).send("ok");
     }
 
@@ -86,21 +100,60 @@ export default async function handler(req, res) {
       ) recent ORDER BY id ASC
     `;
 
-    let answer;
+    let imageDataUrl = null;
+    let liveMessage = null;
+    let answer = "";
     try {
-      answer = await askFreeModel({
+      if (imageId) imageDataUrl = await getTelegramFile(imageId);
+
+      if (imageDataUrl && history.length) {
+        const last = history[history.length - 1];
+        last.content = [
+          { type: "text", text },
+          { type: "image_url", image_url: { url: imageDataUrl } }
+        ];
+      }
+
+      liveMessage = await sendTelegramMessage(chatId, imageId ? "🖼️ Image received. Analyzing…" : "Thinking…");
+      let lastEditAt = 0;
+
+      answer = await streamFreeModel({
         model: settings.default_model,
         systemPrompt: settings.system_prompt,
-        messages: history
+        messages: history,
+        onDelta: async partial => {
+          const now = Date.now();
+          if (!lastEditAt || now - lastEditAt >= 3000) {
+            const preview = partial.slice(0, 3898) + "▌";
+            await editTelegramMessage(chatId, liveMessage.message_id, preview);
+            lastEditAt = now;
+          }
+        }
       });
     } catch (error) {
       console.error("FreeModel request failed:", error?.message || error);
-      await sendTelegramMessage(chatId, "The AI service is temporarily unavailable. Your message is saved; please try again shortly.");
+      const messageText = /does not support image input|unsupported_content/i.test(error?.message || "")
+        ? "The selected model cannot analyze images. Choose a model with Vision capability in FreeModel, then try again."
+        : imageId && /5 MB|supported image formats|image file path/i.test(error?.message || "")
+          ? error.message
+          : "The AI service is temporarily unavailable. Please try again shortly.";
+      if (liveMessage?.message_id) {
+        await editTelegramMessage(chatId, liveMessage.message_id, messageText).catch(() => {});
+      } else {
+        await sendTelegramMessage(chatId, messageText);
+      }
       return res.status(200).send("ai_error");
     }
 
     await db`INSERT INTO messages (telegram_id, role, content) VALUES (${telegramId}, 'assistant', ${answer})`;
-    await sendTelegramMessage(chatId, answer);
+
+    if (answer.length <= 3900) {
+      await editTelegramMessage(chatId, liveMessage.message_id, answer || " ");
+    } else {
+      await editTelegramMessage(chatId, liveMessage.message_id, answer.slice(0, 3900));
+      await sendTelegramMessage(chatId, answer.slice(3900));
+    }
+
     return res.status(200).send("ok");
   } catch (error) {
     console.error("Telegram webhook error:", error?.message || error);
