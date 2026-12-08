@@ -10,6 +10,8 @@ A Telegram AI bot deployed as Vercel serverless functions. Uses FreeModel for ch
 - New users are pending until approved in the admin dashboard
 - Admin can approve/block users, clear or remove users, change the model/system prompt, and enable/disable the bot
 - Per-user conversation context, `/clear`, `/model`, and `/help`
+- Telegram photo/image-document analysis on FreeModel models with Vision capability (5 MB image limit)
+- Live response streaming by editing a temporary Telegram message as tokens arrive
 - Secrets are environment variables, not committed to the repository
 
 ## Deploy
@@ -34,7 +36,7 @@ A Telegram AI bot deployed as Vercel serverless functions. Uses FreeModel for ch
 
 ## Model selection
 
-The initial model ID is `deepseek/deepseek-chat`. Confirm the exact model identifier available to your FreeModel account and change it in the dashboard if needed. The integration expects an OpenAI-compatible `/v1/chat/completions` response.
+The initial model ID is `deepseek/deepseek-chat`. Confirm the exact model identifier available to your FreeModel account and change it in the dashboard if needed. The integration expects an OpenAI-compatible `/v1/chat/completions` response. For image analysis, choose a model marked with the `vision` capability in FreeModel; models without Vision return an unsupported-content error. For example, FreeModel's Vision guide demonstrates `deepseek-v4.1-flash-1017` with image input.
 
 ## Important
 
