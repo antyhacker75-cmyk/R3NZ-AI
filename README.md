@@ -2,4 +2,44 @@
 
 A Telegram AI bot deployed as Vercel serverless functions. Uses FreeModel for chat completions and Neon PostgreSQL for persistent users, settings, and conversation history. No Firebase.
 
-See the deployment guide below after the application files are added.
+## Features
+
+- Telegram webhook on Vercel (no always-on server required)
+- FreeModel OpenAI-compatible chat completions
+- Neon PostgreSQL persistence for users and conversation history
+- New users are pending until approved in the admin dashboard
+- Admin can approve/block users, clear or remove users, change the model/system prompt, and enable/disable the bot
+- Per-user conversation context, `/clear`, `/model`, and `/help`
+- Secrets are environment variables, not committed to the repository
+
+## Deploy
+
+1. Import this repository into Vercel and deploy with the default settings (Node.js runtime).
+2. Create a Neon PostgreSQL database. Copy its connection string and add it to Vercel as `DATABASE_URL`.
+3. In the Neon SQL Editor, run the complete contents of `database/schema.sql`.
+4. Add the environment variables listed in `.env.example` to Vercel:
+   - `DATABASE_URL`: Neon connection string
+   - `TELEGRAM_BOT_TOKEN`: token from BotFather
+   - `TELEGRAM_WEBHOOK_SECRET`: a random secret of 1–256 characters using Telegram's allowed characters (A–Z, a–z, 0–9, underscore, hyphen)
+   - `FREEMODEL_API_KEY`: your FreeModel API key
+   - `ADMIN_PASSWORD`: a long, unique dashboard password
+5. Redeploy after setting the environment variables.
+6. Set the Telegram webhook. Replace the placeholders and run this request once:
+   ```bash
+   curl -X POST "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
+     -H "Content-Type: application/json" \
+     -d '{"url":"https://YOUR-VERCEL-DOMAIN.vercel.app/api/webhook","secret_token":"YOUR_TELEGRAM_WEBHOOK_SECRET"}'
+   ```
+7. Open `https://YOUR-VERCEL-DOMAIN.vercel.app/admin.html`, enter `ADMIN_PASSWORD`, then approve Telegram users.
+
+## Model selection
+
+The initial model ID is `deepseek/deepseek-chat`. Confirm the exact model identifier available to your FreeModel account and change it in the dashboard if needed. The integration expects an OpenAI-compatible `/v1/chat/completions` response.
+
+## Important
+
+- Never commit real API keys, bot tokens, database URLs, or admin passwords.
+- Use a private repository if you prefer not to expose source code.
+- Vercel and Neon free tiers have usage limits; check their current plans and quotas.
+- The webhook records processed Telegram update IDs to avoid duplicate replies. Periodically remove old rows from `processed_updates` using the optional cleanup query in the schema.
+- The admin API uses HTTP Basic authentication over HTTPS. The dashboard keeps the password only in the current page session.

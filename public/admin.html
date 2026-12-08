@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>R3NZ-AI Control Center</title>
+<style>
+:root{color-scheme:dark;--bg:#080d18;--panel:#111b2d;--line:#263650;--text:#e8f0ff;--muted:#9aabc4;--accent:#48d7c5;--red:#ff6b78}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top right,#142b42,var(--bg) 48%);color:var(--text);font:15px system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:28px 18px 60px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}h1{margin:0;font-size:26px}h2{font-size:18px;margin:0 0 16px}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:22px 0}
+.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:17px}.metric{font-size:28px;font-weight:700;margin-top:5px}.panel{margin-top:16px}
+input,textarea{width:100%;background:#091323;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:11px;font:inherit;margin:6px 0 12px}textarea{min-height:100px;resize:vertical}
+button{background:var(--accent);color:#06131b;border:0;border-radius:9px;padding:9px 13px;font-weight:700;cursor:pointer;margin:3px}button.secondary{background:#263650;color:var(--text)}button.danger{background:#592b3a;color:#ffe2e6}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.user{display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid var(--line);padding:13px 0;flex-wrap:wrap}.tag{font-size:12px;color:var(--muted);padding:4px 8px;border:1px solid var(--line);border-radius:20px}
+#app{display:none}.error{color:var(--red);min-height:22px}label{display:block;color:var(--muted);font-size:13px}small{color:var(--muted)}@media(max-width:600px){main{padding:20px 12px}.user .row{width:100%}}
+</style>
+</head>
+<body><main>
+<div class="top"><div><h1>R3NZ-AI Control Center</h1><div class="muted">Telegram bot administration</div></div><button id="refresh" class="secondary" hidden>Refresh</button></div>
+<section id="login" class="panel"><h2>Administrator access</h2><label>Admin password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter ADMIN_PASSWORD"><div class="row"><button id="loginBtn">Open dashboard</button></div><div class="error" id="loginError"></div></section>
+<section id="app">
+<div class="grid"><div class="card"><div class="muted">Total users</div><div class="metric" id="total">0</div></div><div class="card"><div class="muted">Pending</div><div class="metric" id="pending">0</div></div><div class="card"><div class="muted">Approved</div><div class="metric" id="approved">0</div></div><div class="card"><div class="muted">Messages</div><div class="metric" id="messages">0</div></div></div>
+<div class="panel"><h2>Bot configuration</h2><label>FreeModel model ID</label><input id="model" placeholder="provider/model-name"><label>System prompt</label><textarea id="prompt"></textarea><label class="row"><input id="enabled" type="checkbox" style="width:auto;margin:0"> Enable bot</label><div class="row"><button id="save">Save settings</button><span id="saveStatus" class="muted"></span></div></div>
+<div class="panel"><h2>Telegram users</h2><div id="users" class="muted">Loading…</div></div>
+</section>
+</main>
+<script>
+let auth="";
+const $=id=>document.getElementById(id);
+async function api(body){
+ const r=await fetch("/api/admin",{method:body?"POST":"GET",headers:{"authorization":"Basic "+auth,...(body?{"content-type":"application/json"}:{})},body:body?JSON.stringify(body):undefined});
+ const data=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(data.error||"Request failed");
+ return data;
+}
+async function load(){
+ const d=await api();
+ $("total").textContent=d.counts.users;$("pending").textContent=d.counts.pending;$("approved").textContent=d.counts.approved;$("messages").textContent=d.counts.messages;
+ $("model").value=d.settings.default_model;$("prompt").value=d.settings.system_prompt;$("enabled").checked=d.settings.bot_enabled;
+ $("users").innerHTML="";
+ if(!d.users.length){$("users").textContent="No users yet.";return}
+ for(const u of d.users){
+  const line=document.createElement("div");line.className="user";
+  const info=document.createElement("div");const name=document.createElement("strong");name.textContent=u.first_name||"Telegram user";
+  const meta=document.createElement("div");meta.className="muted";meta.textContent=(u.username?"@"+u.username+" · ":"")+"ID "+u.telegram_id+" · "+u.status;
+  info.append(name,meta);
+  const actions=document.createElement("div");actions.className="row";
+  const add=(label,fn,cls="secondary")=>{const b=document.createElement("button");b.textContent=label;b.className=cls;b.onclick=fn;actions.append(b)};
+  if(u.status!=="approved")add("Approve",()=>change(u.telegram_id,"approved"),"");
+  if(u.status!=="blocked")add("Block",()=>change(u.telegram_id,"blocked"),"danger");
+  if(u.status!=="pending")add("Set pending",()=>change(u.telegram_id,"pending"));
+  add("Clear chat",()=>runAction({action:"delete_history",telegram_id:u.telegram_id}));
+  add("Remove",()=>{if(confirm("Delete this user and their chat history?"))runAction({action:"delete_user",telegram_id:u.telegram_id})},"danger");
+  line.append(info,actions);$("users").append(line);
+ }
+}
+async function change(id,status){await runAction({action:"user_status",telegram_id:id,status})}
+async function runAction(body){try{await api(body);await load()}catch(e){alert(e.message)}}
+$("loginBtn").onclick=async()=>{auth=btoa("admin:"+$("password").value);try{await load();$("login").style.display="none";$("app").style.display="block";$("refresh").hidden=false;$("loginError").textContent=""}catch(e){auth="";$("loginError").textContent="Authentication failed or API unavailable: "+e.message}};
+$("password").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
+$("refresh").onclick=()=>load().catch(e=>alert(e.message));
+$("save").onclick=async()=>{try{await api({action:"settings",bot_enabled:$("enabled").checked,default_model:$("model").value,system_prompt:$("prompt").value});$("saveStatus").textContent="Saved";}catch(e){$("saveStatus").textContent=e.message}};
+</script></body></html>
