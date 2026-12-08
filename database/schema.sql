@@ -3,10 +3,18 @@ CREATE TABLE IF NOT EXISTS users (
   telegram_id TEXT PRIMARY KEY,
   username TEXT,
   first_name TEXT NOT NULL DEFAULT 'Telegram user',
+  last_name TEXT,
+  language_code TEXT,
+  is_premium BOOLEAN NOT NULL DEFAULT FALSE,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'blocked')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Safe upgrades for databases created with an earlier schema version.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS language_code TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS messages (
   id BIGSERIAL PRIMARY KEY,
