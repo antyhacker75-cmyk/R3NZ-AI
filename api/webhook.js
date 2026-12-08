@@ -18,14 +18,14 @@ function escapeTelegramHtml(value) {
 }
 
 function requestsGeneratedFile(value) {
-  return /\\b(send|give|export|download|make|create|generate|save)\\b.{0,70}\\b(as\\s+)?(a\\s+)?(file|document|zip|html|pdf|spreadsheet|workbook|project\\s+files|folder)\\b|\\b(file|document|zip|html|pdf|spreadsheet|workbook)\\b.{0,70}\\b(send|attach|download|package)\\b/i.test(String(value || ""));
+  return /\b(send|give|export|download|make|create|generate|save)\b.{0,70}\b(as\s+)?(a\s+)?(file|document|zip|html|pdf|spreadsheet|workbook|project\s+files|folder)\b|\b(file|document|zip|html|pdf|spreadsheet|workbook)\b.{0,70}\b(send|attach|download|package)\b/i.test(String(value || ""));
 }
 
 function parseArtifactSpec(value) {
   const raw = String(value || "").trim()
-    .replace(/^\\uFEFF/, "")
-    .replace(/^\x60{3}(?:json)?\\s*/i, "")
-    .replace(/\\s*\x60{3}$/, "");
+    .replace(/^\uFEFF/, "")
+    .replace(/^\x60{3}(?:json)?\s*/i, "")
+    .replace(/\s*\x60{3}$/, "");
   const start = raw.indexOf("{");
   const end = raw.lastIndexOf("}");
   if (start < 0 || end <= start) throw new Error("The AI returned an invalid file package.");
@@ -272,9 +272,9 @@ export default async function handler(req, res) {
             "For a website, app, code project, or multi-file deliverable, return all necessary files with sensible relative paths; related assets must be included.",
             "The server packages multiple files as a ZIP. Do not use absolute paths, parent-directory segments, binary data, or external dependencies unless needed.",
             "Keep the package focused, complete, and within 8 MB. Never include secrets or claim files were tested when they were not."
-          ].join("\\n"),
+          ].join("\n"),
           messages: [
-            { role: "user", content: "User request:\\n" + originalRequest + "\\n\\nAssistant response / source material:\\n" + answer }
+            { role: "user", content: "User request:\n" + originalRequest + "\n\nAssistant response / source material:\n" + answer }
           ]
         });
         generatedArtifact = await createAiArtifact(parseArtifactSpec(artifactResponse));
