@@ -204,6 +204,7 @@ export default async function handler(req, res) {
     let imageDataUrl = null;
     let liveMessage = null;
     let answer = "";
+    let streamedAnswer = "";
     try {
       if (imageId) imageDataUrl = await getTelegramFile(imageId);
 
@@ -234,27 +235,35 @@ export default async function handler(req, res) {
         ].join("\n"),
         messages: history,
         onDelta: async partial => {
+          streamedAnswer = partial;
           const now = Date.now();
           if (!lastEditAt || now - lastEditAt >= 3000) {
             const preview = partial.slice(0, 3898) + "▌";
-            await editTelegramMessage(chatId, liveMessage.message_id, preview);
+            await editTelegramMessage(chatId, liveMessage.message_id, preview).catch(error => {
+              console.error("Telegram preview update failed:", error?.message || error);
+            });
             lastEditAt = now;
           }
         }
       });
     } catch (error) {
       console.error("FreeModel request failed:", error?.message || error);
-      const messageText = /does not support image input|unsupported_content/i.test(error?.message || "")
-        ? "The selected model cannot analyze images. Choose a model with Vision capability in FreeModel, then try again."
-        : imageId && /5 MB|supported image formats|image file path/i.test(error?.message || "")
-          ? error.message
-          : "The AI service is temporarily unavailable. Please try again shortly.";
-      if (liveMessage?.message_id) {
-        await editTelegramMessage(chatId, liveMessage.message_id, messageText).catch(() => {});
+      if (streamedAnswer.trim()) {
+        answer = streamedAnswer.trim().slice(0, 16000);
+        console.error("Preserving partial AI response after stream interruption.");
       } else {
-        await sendTelegramMessage(chatId, messageText);
+        const messageText = /does not support image input|unsupported_content/i.test(error?.message || "")
+          ? "The selected model cannot analyze images. Choose a model with Vision capability in FreeModel, then try again."
+          : imageId && /5 MB|supported image formats|image file path/i.test(error?.message || "")
+            ? error.message
+            : "The AI service is temporarily unavailable. Please try again shortly.";
+        if (liveMessage?.message_id) {
+          await editTelegramMessage(chatId, liveMessage.message_id, messageText).catch(() => {});
+        } else {
+          await sendTelegramMessage(chatId, messageText);
+        }
+        return res.status(200).send("ai_error");
       }
-      return res.status(200).send("ai_error");
     }
 
     await db`INSERT INTO messages (telegram_id, role, content) VALUES (${telegramId}, 'assistant', ${answer})`;
