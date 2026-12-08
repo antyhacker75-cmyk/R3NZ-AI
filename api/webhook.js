@@ -268,6 +268,12 @@ export default async function handler(req, res) {
 
     await db`INSERT INTO messages (telegram_id, role, content) VALUES (${telegramId}, 'assistant', ${answer})`;
 
+    const formattedChunks = splitTelegramHtml(markdownToTelegramHtml(answer || " "));
+    await editTelegramMessage(chatId, liveMessage.message_id, formattedChunks[0], { parseMode: "HTML" });
+    for (const chunk of formattedChunks.slice(1)) {
+      await sendTelegramMessage(chatId, chunk, { parseMode: "HTML" });
+    }
+
     let generatedArtifact = null;
     let artifactError = null;
     if (wantsGeneratedFile) {
@@ -293,12 +299,6 @@ export default async function handler(req, res) {
         artifactError = error?.message || "File generation failed.";
         console.error("AI artifact generation failed:", artifactError);
       }
-    }
-
-    const formattedChunks = splitTelegramHtml(markdownToTelegramHtml(answer || " "));
-    await editTelegramMessage(chatId, liveMessage.message_id, formattedChunks[0], { parseMode: "HTML" });
-    for (const chunk of formattedChunks.slice(1)) {
-      await sendTelegramMessage(chatId, chunk, { parseMode: "HTML" });
     }
 
     if (generatedArtifact) {
