@@ -8,7 +8,8 @@ A Telegram AI bot deployed as Vercel serverless functions. Uses FreeModel for ch
 - FreeModel OpenAI-compatible chat completions
 - Neon PostgreSQL persistence for users and conversation history
 - New users are pending until approved in the admin dashboard
-- Admin can approve/block users, clear or remove users, change the model/system prompt, and enable/disable the bot
+- Admin can approve/block users, clear or remove users, browse each account's conversation history, change the model/system prompt, and enable/disable the bot
+- Configurable access gates: toggle manual approval and required Telegram channel membership independently; channel membership is checked automatically with Telegram
 - Per-user conversation context, `/clear`, `/model`, and `/help`
 - Telegram photo/image-document analysis on FreeModel models with Vision capability (5 MB image limit)
 - Document reading for TXT, Markdown, JSON, CSV, XML, source code, PDF, DOCX, and ZIP archives (10 MB upload limit; ZIP extraction is bounded)
@@ -20,7 +21,7 @@ A Telegram AI bot deployed as Vercel serverless functions. Uses FreeModel for ch
 
 1. Import this repository into Vercel and deploy with the default settings (Node.js runtime).
 2. Create a Neon PostgreSQL database. Copy its connection string and add it to Vercel as `DATABASE_URL`.
-3. In the Neon SQL Editor, run the complete contents of `database/schema.sql`.
+3. In the Neon SQL Editor, run the complete contents of `database/schema.sql`. If the database was already initialized before the access-control update, run the updated schema again; its `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` statements safely add the new settings.
 4. Add the environment variables listed in `.env.example` to Vercel:
    - `DATABASE_URL`: Neon connection string
    - `TELEGRAM_BOT_TOKEN`: token from BotFather
@@ -34,7 +35,7 @@ A Telegram AI bot deployed as Vercel serverless functions. Uses FreeModel for ch
      -H "Content-Type: application/json" \
      -d '{"url":"https://YOUR-VERCEL-DOMAIN.vercel.app/api/webhook","secret_token":"YOUR_TELEGRAM_WEBHOOK_SECRET"}'
    ```
-7. Open `https://YOUR-VERCEL-DOMAIN.vercel.app/admin.html`, enter `ADMIN_PASSWORD`, then approve Telegram users.
+7. Open `https://YOUR-VERCEL-DOMAIN.vercel.app/admin.html`, enter `ADMIN_PASSWORD`, and configure access under **Settings & access**. For channel gating, enter the channel's `@username` or numeric ID plus its HTTPS join URL. Add the bot as a channel administrator so Telegram can verify membership. Turn off **Require administrator approval** to allow users without manual approval.
 
 ## Model selection
 
