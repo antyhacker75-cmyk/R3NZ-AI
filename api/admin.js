@@ -29,7 +29,7 @@ export default async function handler(req, res) {
   try {
     const db = sql();
     if (req.method === "GET") {
-      const [settings] = await db`SELECT bot_enabled, default_model, system_prompt FROM app_settings WHERE id = 1`;
+      const [settings] = await db`SELECT bot_enabled, default_model, system_prompt, require_approval, channel_gate_enabled, required_channel_id, required_channel_url FROM app_settings WHERE id = 1`;
       const users = await db`
         SELECT telegram_id, username, first_name, status, created_at, updated_at
         FROM users ORDER BY created_at DESC LIMIT 250
@@ -55,6 +55,16 @@ export default async function handler(req, res) {
       return send(res, 200, { ok: true });
     }
 
+    if (body.action === "conversation") {
+      const id = String(body.telegram_id || "");
+      if (!/^\\d{1,22}$/.test(id)) return send(res, 400, { error: "Invalid Telegram ID" });
+      const messages = await db`
+        SELECT id, role, content, created_at FROM messages
+        WHERE telegram_id = ${id} ORDER BY id DESC LIMIT 200
+      `;
+      return send(res, 200, { messages: messages.reverse() });
+    }
+
     if (body.action === "delete_history") {
       const id = String(body.telegram_id || "");
       if (!/^\d{1,22}$/.test(id)) return send(res, 400, { error: "Invalid Telegram ID" });
@@ -64,18 +74,26 @@ export default async function handler(req, res) {
 
     if (body.action === "settings") {
       const enabled = Boolean(body.bot_enabled);
+      const requireApproval = Boolean(body.require_approval);
+      const channelGateEnabled = Boolean(body.channel_gate_enabled);
+      const channelId = String(body.required_channel_id || "").trim().slice(0, 128);
+      const channelUrl = String(body.required_channel_url || "").trim().slice(0, 500);
       const model = String(body.default_model || "").trim().slice(0, 160);
       const prompt = String(body.system_prompt || "").trim().slice(0, 6000);
-      if (!/^[a-zA-Z0-9._:/-]{2,160}$/.test(model) || !prompt) {
-        return send(res, 400, { error: "Enter a valid model identifier and non-empty system prompt" });
+      if (!/^[a-zA-Z0-9._:/-]{2,160}$/.test(model) || !prompt || (channelGateEnabled && (!channelId || !/^https:\/\//i.test(channelUrl)))) {
+        return send(res, 400, { error: "Enter a valid model and prompt. When channel access is enabled, provide a channel ID/username and an HTTPS join URL." });
       }
       await db`
-        INSERT INTO app_settings (id, bot_enabled, default_model, system_prompt)
-        VALUES (1, ${enabled}, ${model}, ${prompt})
+        INSERT INTO app_settings (id, bot_enabled, default_model, system_prompt, require_approval, channel_gate_enabled, required_channel_id, required_channel_url)
+        VALUES (1, ${enabled}, ${model}, ${prompt}, ${requireApproval}, ${channelGateEnabled}, ${channelId || null}, ${channelUrl || null})
         ON CONFLICT (id) DO UPDATE SET
           bot_enabled = EXCLUDED.bot_enabled,
           default_model = EXCLUDED.default_model,
           system_prompt = EXCLUDED.system_prompt,
+          require_approval = EXCLUDED.require_approval,
+          channel_gate_enabled = EXCLUDED.channel_gate_enabled,
+          required_channel_id = EXCLUDED.required_channel_id,
+          required_channel_url = EXCLUDED.required_channel_url,
           updated_at = NOW()
       `;
       return send(res, 200, { ok: true });
