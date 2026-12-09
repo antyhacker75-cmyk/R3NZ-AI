@@ -57,7 +57,7 @@ export default async function handler(req, res) {
 
     if (body.action === "conversation") {
       const id = String(body.telegram_id || "");
-      if (!/^\\d{1,22}$/.test(id)) return send(res, 400, { error: "Invalid Telegram ID" });
+      if (!/^\d{1,22}$/.test(id)) return send(res, 400, { error: "Invalid Telegram ID" });
       const messages = await db`
         SELECT id, role, content, created_at FROM messages
         WHERE telegram_id = ${id} ORDER BY id DESC LIMIT 200
