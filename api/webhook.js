@@ -160,7 +160,7 @@ export default async function handler(req, res) {
       try {
         const joined = await isTelegramChannelMember(settings.required_channel_id, telegramId);
         if (!joined) {
-          await sendTelegramMessage(chatId, "Please join the required channel first, then send your message again:\\n" + settings.required_channel_url);
+          await sendTelegramMessage(chatId, "Please join the required channel first, then send your message again:\n" + settings.required_channel_url);
           return res.status(200).send("channel_required");
         }
       } catch (error) {
