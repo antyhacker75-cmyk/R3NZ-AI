@@ -32,6 +32,22 @@ function parseArtifactSpec(value) {
   return JSON.parse(raw.slice(start, end + 1));
 }
 
+async function isTelegramChannelMember(channelId, userId) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw new Error("Telegram bot token is not configured");
+  const response = await fetch(`https://api.telegram.org/bot${token}/getChatMember`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: channelId, user_id: Number(userId) }),
+    signal: AbortSignal.timeout(12000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.ok) throw new Error(data.description || "Telegram membership check failed");
+  const member = data.result;
+  return ["creator", "administrator", "member"].includes(member?.status) ||
+    (member?.status === "restricted" && member.is_member === true);
+}
+
 function response(statusCode, body = "ok") {
   return { statusCode, headers: { "content-type": "text/plain; charset=utf-8" }, body };
 }
@@ -134,7 +150,27 @@ export default async function handler(req, res) {
       return res.status(200).send("bio");
     }
 
-    if (!user || user.status !== "approved") {
+    const [settings] = await db`SELECT bot_enabled, default_model, system_prompt, require_approval, channel_gate_enabled, required_channel_id, required_channel_url FROM app_settings WHERE id = 1`;
+
+    if (settings?.channel_gate_enabled) {
+      if (!settings.required_channel_id || !settings.required_channel_url) {
+        await sendTelegramMessage(chatId, "Channel access is enabled but is not fully configured. Please contact the administrator.");
+        return res.status(200).send("channel_unconfigured");
+      }
+      try {
+        const joined = await isTelegramChannelMember(settings.required_channel_id, telegramId);
+        if (!joined) {
+          await sendTelegramMessage(chatId, "Please join the required channel first, then send your message again:\\n" + settings.required_channel_url);
+          return res.status(200).send("channel_required");
+        }
+      } catch (error) {
+        console.error("Telegram channel membership check failed:", error?.message || error);
+        await sendTelegramMessage(chatId, "I couldn't verify your channel membership right now. Please try again shortly.");
+        return res.status(200).send("channel_check_error");
+      }
+    }
+
+    if (settings?.require_approval !== false && (!user || user.status !== "approved")) {
       await sendTelegramMessage(chatId, "Your account is awaiting administrator approval. Please try again later.");
       return res.status(200).send("pending");
     }
@@ -145,7 +181,6 @@ export default async function handler(req, res) {
       return res.status(200).send("cleared");
     }
 
-    const [settings] = await db`SELECT bot_enabled, default_model, system_prompt FROM app_settings WHERE id = 1`;
     if (!settings?.bot_enabled) {
       await sendTelegramMessage(chatId, "The bot is temporarily disabled. Please try again later.");
       return res.status(200).send("disabled");
