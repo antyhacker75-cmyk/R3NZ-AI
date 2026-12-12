@@ -10,6 +10,8 @@ A Telegram AI bot deployed as Vercel serverless functions. Uses FreeModel for ch
 - New users are pending until approved in the admin dashboard
 - Admin can approve/block users, clear or remove users, browse each account's conversation history, change the model/system prompt, and enable/disable the bot
 - Configurable access gates: toggle manual approval and required Telegram channel membership independently; channel membership is checked automatically with Telegram
+- Persistent Telegram reply-keyboard menu for chat, model selection, history, profile, clear, and help
+- Each Telegram account can independently select one of FreeModel's six currently documented free chat models; the preference is saved per account and applies to chat and generated-file requests
 - Per-user conversation context, `/clear`, `/model`, and `/help`
 - Telegram photo/image-document analysis on FreeModel models with Vision capability (5 MB image limit)
 - Document reading for TXT, Markdown, JSON, CSV, XML, source code, PDF, DOCX, and ZIP archives (10 MB upload limit; ZIP extraction is bounded)
