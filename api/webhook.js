@@ -205,7 +205,7 @@ export default async function handler(req, res) {
     if (text === "/model" || text === "🤖 Models") {
       const current = user?.preferred_model || settings.default_model;
       await sendTelegramMessage(chatId,
-        "🤖 <b>Choose your AI model</b>\\nYour choice is saved to your account and only changes your own chats.\\n\\nCurrent: <code>" + escapeTelegramHtml(current) + "</>\\n\\nFreeModel free models:",
+        "🤖 <b>Choose your AI model</b>\\nYour choice is saved to your account and only changes your own chats.\\n\\nCurrent: <code>" + escapeTelegramHtml(current) + "</code>\\n\\nFreeModel free models:",
         { parseMode: "HTML", replyMarkup: MODEL_REPLY_KEYBOARD });
       return res.status(200).send("model_menu");
     }
@@ -355,7 +355,7 @@ export default async function handler(req, res) {
     if (wantsGeneratedFile) {
       try {
         const artifactResponse = await streamFreeModel({
-          model: settings.default_model,
+          model: user?.preferred_model || settings.default_model,
           systemPrompt: [
             "You are R3NZ-AI's file-construction engine.",
             "Convert the user's request and the assistant's answer into a complete, useful downloadable artifact.",
