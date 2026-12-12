@@ -7,7 +7,8 @@ import {
   markdownToTelegramHtml,
   splitTelegramHtml,
   downloadTelegramFile,
-  sendTelegramDocument
+  sendTelegramDocument,
+  MODEL_REPLY_KEYBOARD
 } from "../lib/telegram.js";
 import { extractUploadedFile, createExportFile, createAiArtifact } from "../lib/file-support.js";
 
@@ -104,15 +105,15 @@ export default async function handler(req, res) {
         updated_at = NOW()
     `;
 
-    if (text.startsWith("/start") || text.startsWith("/help")) {
+    if (text.startsWith("/start") || text.startsWith("/help") || text === "❔ Help") {
       await sendTelegramMessage(chatId,
         "Welcome to R3NZ-AI.\n\nSend text, images, or documents to chat with the AI once an administrator approves your account. Supported files: TXT, MD, JSON, CSV, XML, source code, PDF, DOCX, ZIP (10 MB max). Ask the AI to send its answer as a file; it will choose a format or package multi-file projects as ZIP.\nCommands: /start, /help, /profile, /bio, /clear, /model, /export");
       return res.status(200).send("ok");
     }
 
-    const [user] = await db`SELECT status, telegram_id, username, first_name, last_name, language_code, is_premium, bio FROM users WHERE telegram_id = ${telegramId} LIMIT 1`;
+    const [user] = await db`SELECT status, telegram_id, username, first_name, last_name, language_code, is_premium, bio, preferred_model FROM users WHERE telegram_id = ${telegramId} LIMIT 1`;
 
-    if (text === "/profile" || text === "/whoami") {
+    if (text === "/profile" || text === "/whoami" || text === "👤 Profile") {
       if (message.chat.type !== "private") {
         await sendTelegramMessage(chatId, "For privacy, use /profile in a private chat with R3NZ-AI.");
         return res.status(200).send("profile_private_only");
@@ -175,7 +176,7 @@ export default async function handler(req, res) {
       return res.status(200).send("pending");
     }
 
-    if (text === "/clear") {
+    if (text === "/clear" || text === "🧹 Clear") {
       await db`DELETE FROM messages WHERE telegram_id = ${telegramId}`;
       await sendTelegramMessage(chatId, "Your conversation history has been cleared.");
       return res.status(200).send("cleared");
@@ -184,6 +185,46 @@ export default async function handler(req, res) {
     if (!settings?.bot_enabled) {
       await sendTelegramMessage(chatId, "The bot is temporarily disabled. Please try again later.");
       return res.status(200).send("disabled");
+    }
+
+    const freeModels = [
+      { label: "GPT-6.2 Astra", id: "gpt-6.2-astra", vision: true },
+      { label: "GPT-6 Luna", id: "gpt-6-luna", vision: true },
+      { label: "Grok 4.7", id: "grok-4.7", vision: true },
+      { label: "Claude Haiku 5.5", id: "claude-haiku-5.5", vision: true },
+      { label: "GLM-5.3 Flash", id: "glm-5.3-flash", vision: false },
+      { label: "DeepSeek V4.1 Flash 1017", id: "deepseek-v4.1-flash-1017", vision: true }
+    ];
+    const chosenModel = freeModels.find(item => item.label === text || item.id === text);
+
+    if (text === "⬅️ Main menu" || text === "💬 Chat") {
+      await sendTelegramMessage(chatId, "You're ready to chat. Send me a message, image, or document.");
+      return res.status(200).send("main_menu");
+    }
+
+    if (text === "/model" || text === "🤖 Models") {
+      const current = user?.preferred_model || settings.default_model;
+      await sendTelegramMessage(chatId,
+        "🤖 <b>Choose your AI model</b>\\nYour choice is saved to your account and only changes your own chats.\\n\\nCurrent: <code>" + escapeTelegramHtml(current) + "</>\\n\\nFreeModel free models:",
+        { parseMode: "HTML", replyMarkup: MODEL_REPLY_KEYBOARD });
+      return res.status(200).send("model_menu");
+    }
+
+    if (chosenModel) {
+      await db`UPDATE users SET preferred_model = ${chosenModel.id}, updated_at = NOW() WHERE telegram_id = ${telegramId}`;
+      await sendTelegramMessage(chatId,
+        "✅ Model changed to <b>" + escapeTelegramHtml(chosenModel.label) + "</b>.\\nThis selection is saved to your account.",
+        { parseMode: "HTML" });
+      return res.status(200).send("model_selected");
+    }
+
+    if (text === "📚 History") {
+      const recent = await db`SELECT role, content, created_at FROM messages WHERE telegram_id = ${telegramId} ORDER BY id DESC LIMIT 10`;
+      const lines = recent.reverse().map(item =>
+        (item.role === "user" ? "👤 You: " : "🤖 R3NZ-AI: ") + String(item.content).slice(0, 650)
+      );
+      await sendTelegramMessage(chatId, lines.length ? "<b>Recent conversation</b>\\n\\n" + escapeTelegramHtml(lines.join("\\n\\n")) : "Your conversation history is empty.", { parseMode: "HTML" });
+      return res.status(200).send("history");
     }
 
     if (text === "/model") {
@@ -255,7 +296,7 @@ export default async function handler(req, res) {
       let lastEditAt = 0;
 
       answer = await streamFreeModel({
-        model: settings.default_model,
+        model: user?.preferred_model || settings.default_model,
         systemPrompt: [
           settings.system_prompt,
           "Current user profile (metadata provided by Telegram in this chat):",
