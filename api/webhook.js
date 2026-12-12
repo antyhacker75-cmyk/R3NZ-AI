@@ -107,7 +107,7 @@ export default async function handler(req, res) {
 
     if (text.startsWith("/start") || text.startsWith("/help") || text === "❔ Help") {
       await sendTelegramMessage(chatId,
-        "Welcome to R3NZ-AI.\n\nSend text, images, or documents to chat with the AI once an administrator approves your account. Supported files: TXT, MD, JSON, CSV, XML, source code, PDF, DOCX, ZIP (10 MB max). Ask the AI to send its answer as a file; it will choose a format or package multi-file projects as ZIP.\nCommands: /start, /help, /profile, /bio, /clear, /model, /export");
+        "Welcome to R3NZ-AI.\n\nSend a message, image, or supported document to chat. Use the menu buttons below to choose your AI model, view recent history, open your profile, or clear your conversation. You can also use /start, /help, /profile, /bio, /clear, /model, and /export. Supported files: TXT, MD, JSON, CSV, XML, source code, PDF, DOCX, ZIP (10 MB max). Ask me to send an answer as a file and I can create a single file or package a multi-file project as ZIP.");
       return res.status(200).send("ok");
     }
 
