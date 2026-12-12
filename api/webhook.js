@@ -292,7 +292,7 @@ export default async function handler(req, res) {
         ];
       }
 
-      liveMessage = await sendTelegramMessage(chatId, imageId ? "🖼️ Image received. Analyzing…" : "Thinking…");
+      liveMessage = await sendTelegramMessage(chatId, imageId ? "🖼️ Image received. Analyzing…" : "Thinking…", { keyboard: false });
       let lastEditAt = 0;
 
       answer = await streamFreeModel({
