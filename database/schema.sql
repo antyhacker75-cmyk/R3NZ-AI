@@ -49,3 +49,7 @@ ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS require_approval BOOLEAN NOT N
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS channel_gate_enabled BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS required_channel_id TEXT;
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS required_channel_url TEXT;
+
+
+-- Per-user model preference (free-tier model selection).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_model TEXT;
