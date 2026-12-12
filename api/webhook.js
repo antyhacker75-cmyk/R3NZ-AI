@@ -205,7 +205,7 @@ export default async function handler(req, res) {
     if (text === "/model" || text === "🤖 Models") {
       const current = user?.preferred_model || settings.default_model;
       await sendTelegramMessage(chatId,
-        "🤖 <b>Choose your AI model</b>\\nYour choice is saved to your account and only changes your own chats.\\n\\nCurrent: <code>" + escapeTelegramHtml(current) + "</code>\\n\\nFreeModel free models:",
+        "🤖 <b>Choose your AI model</b>\nYour choice is saved to your account and only changes your own chats.\n\nCurrent: <code>" + escapeTelegramHtml(current) + "</code>\n\nFreeModel free models:",
         { parseMode: "HTML", replyMarkup: MODEL_REPLY_KEYBOARD });
       return res.status(200).send("model_menu");
     }
@@ -213,7 +213,7 @@ export default async function handler(req, res) {
     if (chosenModel) {
       await db`UPDATE users SET preferred_model = ${chosenModel.id}, updated_at = NOW() WHERE telegram_id = ${telegramId}`;
       await sendTelegramMessage(chatId,
-        "✅ Model changed to <b>" + escapeTelegramHtml(chosenModel.label) + "</b>.\\nThis selection is saved to your account.",
+        "✅ Model changed to <b>" + escapeTelegramHtml(chosenModel.label) + "</b>.\nThis selection is saved to your account.",
         { parseMode: "HTML" });
       return res.status(200).send("model_selected");
     }
@@ -223,7 +223,7 @@ export default async function handler(req, res) {
       const lines = recent.reverse().map(item =>
         (item.role === "user" ? "👤 You: " : "🤖 R3NZ-AI: ") + String(item.content).slice(0, 650)
       );
-      await sendTelegramMessage(chatId, lines.length ? "<b>Recent conversation</b>\\n\\n" + escapeTelegramHtml(lines.join("\\n\\n")) : "Your conversation history is empty.", { parseMode: "HTML" });
+      await sendTelegramMessage(chatId, lines.length ? "<b>Recent conversation</b>\n\n" + escapeTelegramHtml(lines.join("\n\n")) : "Your conversation history is empty.", { parseMode: "HTML" });
       return res.status(200).send("history");
     }
 
