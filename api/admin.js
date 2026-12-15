@@ -45,6 +45,29 @@ export default async function handler(req, res) {
     }
 
     const body = req.body || {};
+    if (body.action === "register_webhook") {
+      const token = process.env.TELEGRAM_BOT_TOKEN;
+      if (!token) return send(res, 503, { error: "TELEGRAM_BOT_TOKEN is not configured in Vercel." });
+
+      const webhookUrl = process.env.TELEGRAM_WEBHOOK_URL || "https://r3nzai.vercel.app/api/webhook";
+      const payload = { url: webhookUrl, allowed_updates: ["message"] };
+      if (process.env.TELEGRAM_WEBHOOK_SECRET) {
+        payload.secret_token = process.env.TELEGRAM_WEBHOOK_SECRET;
+      }
+
+      const telegramResponse = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15000)
+      });
+      const telegramData = await telegramResponse.json().catch(() => ({}));
+      if (!telegramResponse.ok || !telegramData.ok) {
+        console.error("Webhook registration failed:", telegramData.description || telegramResponse.status);
+        return send(res, 502, { error: telegramData.description || "Telegram rejected webhook registration." });
+      }
+      return send(res, 200, { ok: true, webhook_url: webhookUrl, secret_enabled: Boolean(process.env.TELEGRAM_WEBHOOK_SECRET) });
+    }
     if (body.action === "user_status") {
       const id = String(body.telegram_id || "");
       const status = body.status;
