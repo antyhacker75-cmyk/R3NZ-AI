@@ -66,8 +66,15 @@ function imageFileId(message) {
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).send("Method not allowed");
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
-  if (!secret || req.headers["x-telegram-bot-api-secret-token"] !== secret) {
+  // Enforce Telegram's webhook secret when configured. If it is absent,
+  // allow webhook updates so an unset Vercel variable cannot block the bot.
+  // Configure the same secret in Vercel and Telegram to restore verification.
+  if (secret && req.headers["x-telegram-bot-api-secret-token"] !== secret) {
+    console.warn("Rejected Telegram webhook: secret header did not match.");
     return res.status(401).send("Unauthorized");
+  }
+  if (!secret) {
+    console.warn("TELEGRAM_WEBHOOK_SECRET is not set; webhook verification is disabled.");
   }
 
   try {
