@@ -5,6 +5,7 @@ A Telegram AI bot deployed as Vercel serverless functions. Uses FreeModel for ch
 ## Features
 
 - Telegram webhook on Vercel (no always-on server required)
+- Admin dashboard bot switching: validate a new Telegram token, encrypt it in Neon, and register its webhook without changing Vercel token variables
 - FreeModel OpenAI-compatible chat completions
 - Neon PostgreSQL persistence for users and conversation history
 - New users are pending until approved in the admin dashboard
@@ -26,12 +27,13 @@ A Telegram AI bot deployed as Vercel serverless functions. Uses FreeModel for ch
 3. In the Neon SQL Editor, run the complete contents of `database/schema.sql`. If the database was already initialized before the access-control update, run the updated schema again; its `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` statements safely add the new settings.
 4. Add the environment variables listed in `.env.example` to Vercel:
    - `DATABASE_URL`: Neon connection string
-   - `TELEGRAM_BOT_TOKEN`: token from BotFather
+   - `TELEGRAM_BOT_TOKEN`: optional bootstrap/fallback token from BotFather; after saving a bot in the dashboard, the encrypted database token takes precedence
+   - `TELEGRAM_TOKEN_ENCRYPTION_KEY`: a persistent 32-byte AES key encoded as 64 hexadecimal characters (generate once with `openssl rand -hex 32`; never rotate it unless you re-encrypt the stored token)
    - `TELEGRAM_WEBHOOK_SECRET`: a random secret of 1–256 characters using Telegram's allowed characters (A–Z, a–z, 0–9, underscore, hyphen)
    - `FREEMODEL_API_KEY`: your FreeModel API key
    - `ADMIN_PASSWORD`: a long, unique dashboard password
 5. Redeploy after setting the environment variables.
-6. Set the Telegram webhook. Replace the placeholders and run this request once:
+6. Open the admin dashboard, sign in, and use **Bot connection** to paste a token from BotFather. Click **Save & Connect**; the dashboard validates the bot, stores the token encrypted, and registers its webhook. You do not need to redeploy when switching bots after the encryption key is configured. The legacy manual webhook command below is optional:
    ```bash
    curl -X POST "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
      -H "Content-Type: application/json" \
