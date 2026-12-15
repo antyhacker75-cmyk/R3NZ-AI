@@ -1,5 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 import { timingSafeEqual } from "node:crypto";
+import { encryptBotToken, decryptBotToken } from "../lib/bot-token.js";
 
 const sql = () => neon(process.env.DATABASE_URL);
 
@@ -45,9 +46,69 @@ export default async function handler(req, res) {
     }
 
     const body = req.body || {};
+    await db`CREATE TABLE IF NOT EXISTS telegram_bot_config (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      token_ciphertext TEXT NOT NULL,
+      token_iv TEXT NOT NULL,
+      token_tag TEXT NOT NULL,
+      bot_username TEXT,
+      bot_name TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`;
+    if (body.action === "save_bot_token") {
+      const token = String(body.bot_token || "").trim();
+      if (!/^\d{5,15}:[A-Za-z0-9_-]{20,}$/.test(token)) {
+        return send(res, 400, { error: "That does not look like a valid Telegram bot token." });
+      }
+      const key = process.env.TELEGRAM_TOKEN_ENCRYPTION_KEY || "";
+      if (!/^[a-fA-F0-9]{64}$/.test(key)) {
+        return send(res, 503, { error: "One-time setup required: configure TELEGRAM_TOKEN_ENCRYPTION_KEY in Vercel (64 hexadecimal characters), then redeploy." });
+      }
+      const meResponse = await fetch(`https://api.telegram.org/bot${token}/getMe`, {
+        signal: AbortSignal.timeout(12000)
+      });
+      const meData = await meResponse.json().catch(() => ({}));
+      if (!meResponse.ok || !meData.ok || !meData.result?.is_bot) {
+        return send(res, 400, { error: meData.description || "Telegram could not validate this bot token." });
+      }
+      const encrypted = encryptBotToken(token);
+      await db`
+        INSERT INTO telegram_bot_config (id, token_ciphertext, token_iv, token_tag, bot_username, bot_name)
+        VALUES (1, ${encrypted.token_ciphertext}, ${encrypted.token_iv}, ${encrypted.token_tag}, ${meData.result.username || null}, ${meData.result.first_name || null})
+        ON CONFLICT (id) DO UPDATE SET
+          token_ciphertext = EXCLUDED.token_ciphertext,
+          token_iv = EXCLUDED.token_iv,
+          token_tag = EXCLUDED.token_tag,
+          bot_username = EXCLUDED.bot_username,
+          bot_name = EXCLUDED.bot_name,
+          updated_at = NOW()
+      `;
+      const webhookUrl = process.env.TELEGRAM_WEBHOOK_URL || "https://r3nzai.vercel.app/api/webhook";
+      const webhookPayload = { url: webhookUrl, allowed_updates: ["message"] };
+      if (process.env.TELEGRAM_WEBHOOK_SECRET) webhookPayload.secret_token = process.env.TELEGRAM_WEBHOOK_SECRET;
+      const webhookResponse = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(webhookPayload),
+        signal: AbortSignal.timeout(15000)
+      });
+      const webhookData = await webhookResponse.json().catch(() => ({}));
+      if (!webhookResponse.ok || !webhookData.ok) {
+        console.error("Telegram webhook registration failed:", webhookData.description || webhookResponse.status);
+        return send(res, 502, { error: "Token was saved, but webhook registration failed: " + (webhookData.description || "Telegram error") });
+      }
+      return send(res, 200, {
+        ok: true,
+        bot_username: meData.result.username || null,
+        bot_name: meData.result.first_name || null,
+        webhook_url: webhookUrl,
+        secret_enabled: Boolean(process.env.TELEGRAM_WEBHOOK_SECRET)
+      });
+    }
     if (body.action === "register_webhook") {
-      const token = process.env.TELEGRAM_BOT_TOKEN;
-      if (!token) return send(res, 503, { error: "TELEGRAM_BOT_TOKEN is not configured in Vercel." });
+      const [stored] = await db`SELECT token_ciphertext, token_iv, token_tag FROM telegram_bot_config WHERE id = 1`;
+      const token = stored ? decryptBotToken(stored) : process.env.TELEGRAM_BOT_TOKEN;
+      if (!token) return send(res, 503, { error: "No Telegram bot token is configured. Enter one in Bot connection." });
 
       const webhookUrl = process.env.TELEGRAM_WEBHOOK_URL || "https://r3nzai.vercel.app/api/webhook";
       const payload = { url: webhookUrl, allowed_updates: ["message"] };
