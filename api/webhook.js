@@ -1,13 +1,14 @@
 import { neon } from "@neondatabase/serverless";
+import { decryptBotToken } from "../lib/bot-token.js";
 import { streamFreeModel } from "../lib/freemodel.js";
 import {
-  sendTelegramMessage,
-  editTelegramMessage,
-  getTelegramFile,
+  sendTelegramMessage as sendTelegramMessageWithToken,
+  editTelegramMessage as editTelegramMessageWithToken,
+  getTelegramFile as getTelegramFileWithToken,
   markdownToTelegramHtml,
   splitTelegramHtml,
-  downloadTelegramFile,
-  sendTelegramDocument,
+  downloadTelegramFile as downloadTelegramFileWithToken,
+  sendTelegramDocument as sendTelegramDocumentWithToken,
   MODEL_REPLY_KEYBOARD
 } from "../lib/telegram.js";
 import { extractUploadedFile, createExportFile, createAiArtifact } from "../lib/file-support.js";
@@ -33,8 +34,8 @@ function parseArtifactSpec(value) {
   return JSON.parse(raw.slice(start, end + 1));
 }
 
-async function isTelegramChannelMember(channelId, userId) {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
+async function isTelegramChannelMember(channelId, userId, token) {
+  token = token || process.env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("Telegram bot token is not configured");
   const response = await fetch(`https://api.telegram.org/bot${token}/getChatMember`, {
     method: "POST",
@@ -81,6 +82,26 @@ export default async function handler(req, res) {
     const update = req.body;
     if (!update || !Number.isInteger(update.update_id)) return res.status(200).send("ignored");
     const db = sql();
+    await db`CREATE TABLE IF NOT EXISTS telegram_bot_config (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      token_ciphertext TEXT NOT NULL,
+      token_iv TEXT NOT NULL,
+      token_tag TEXT NOT NULL,
+      bot_username TEXT,
+      bot_name TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`;
+    const [storedBot] = await db`SELECT token_ciphertext, token_iv, token_tag FROM telegram_bot_config WHERE id = 1`;
+    const botToken = storedBot ? decryptBotToken(storedBot) : process.env.TELEGRAM_BOT_TOKEN;
+    if (!botToken) {
+      console.error("Telegram bot token is not configured.");
+      return res.status(503).send("Bot is not configured");
+    }
+    const sendTelegramMessage = (...args) => sendTelegramMessageWithToken(...args, botToken);
+    const editTelegramMessage = (...args) => editTelegramMessageWithToken(...args, botToken);
+    const getTelegramFile = (...args) => getTelegramFileWithToken(...args, botToken);
+    const downloadTelegramFile = (fileId, maxBytes) => downloadTelegramFileWithToken(fileId, maxBytes, botToken);
+    const sendTelegramDocument = (...args) => sendTelegramDocumentWithToken(...args, botToken);
 
     const claimed = await db`INSERT INTO processed_updates (update_id) VALUES (${update.update_id}) ON CONFLICT DO NOTHING RETURNING update_id`;
     if (!claimed.length) return res.status(200).send("duplicate");
@@ -166,7 +187,7 @@ export default async function handler(req, res) {
         return res.status(200).send("channel_unconfigured");
       }
       try {
-        const joined = await isTelegramChannelMember(settings.required_channel_id, telegramId);
+        const joined = await isTelegramChannelMember(settings.required_channel_id, telegramId, botToken);
         if (!joined) {
           await sendTelegramMessage(chatId, "Please join the required channel first, then send your message again:\n" + settings.required_channel_url);
           return res.status(200).send("channel_required");
