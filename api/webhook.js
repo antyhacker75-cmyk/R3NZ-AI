@@ -335,8 +335,9 @@ export default async function handler(req, res) {
       activeLiveMessage = liveMessage;
       let lastEditAt = 0;
 
+      const selectedModel = user?.preferred_model || settings.default_model;
       const aiRequest = streamFreeModel({
-        model: user?.preferred_model || settings.default_model,
+        model: selectedModel,
         systemPrompt: [
           settings.system_prompt,
           "Current user profile (metadata provided by Telegram in this chat):",
@@ -371,16 +372,28 @@ export default async function handler(req, res) {
         clearTimeout(aiTimeout);
       }
     } catch (error) {
-      console.error("FreeModel request failed:", error?.message || error);
+      console.error("FreeModel request failed:", JSON.stringify({
+        model: selectedModel,
+        status: error?.providerStatus ?? null,
+        code: error?.providerCode ?? null,
+        type: error?.providerType ?? null,
+        name: error?.name || "Error",
+        message: String(error?.message || "Unknown error").slice(0, 500)
+      }));
       if (streamedAnswer.trim()) {
         answer = streamedAnswer.trim().slice(0, 16000);
         console.error("Preserving partial AI response after stream interruption.");
       } else {
-        const messageText = /does not support image input|unsupported_content/i.test(error?.message || "")
-          ? "The selected model cannot analyze images. Choose a model with Vision capability in FreeModel, then try again."
-          : imageId && /5 MB|supported image formats|image file path/i.test(error?.message || "")
-            ? error.message
-            : "The AI service is temporarily unavailable. Please try again shortly.";
+        const providerMessage = String(error?.message || "");
+        const isSafetyRejection = /safety|content.?filter|moderation|policy rejection/i.test(providerMessage) ||
+          /safety|moderation|content.?filter/i.test(String(error?.providerCode || "") + " " + String(error?.providerType || ""));
+        const messageText = /does not support image input|unsupported_content/i.test(providerMessage)
+          ? "This model does not support image input. Please choose a vision-capable model and try again."
+          : isSafetyRejection
+            ? "FreeModel's safety filter rejected this request for the selected model. Try another model or start a fresh chat with /clear. If even 'Hello' is rejected, please report the model name to the administrator."
+            : imageId && /5 MB|supported image formats|image file path/i.test(providerMessage)
+              ? providerMessage
+              : "The selected AI model could not complete this request. Please try another model. If the problem continues, contact the administrator with the model name.";
         let notified = false;
         if (liveMessage?.message_id) {
           try {
