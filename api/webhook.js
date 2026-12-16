@@ -364,11 +364,11 @@ export default async function handler(req, res) {
       { label: "GLM-5.3 Flash", id: "glm-5.3-flash", vision: false },
       { label: "DeepSeek V4.1 Flash 1017", id: "deepseek-v4.1-flash-1017", vision: true }
     ];
-    await db\`CREATE TABLE IF NOT EXISTS model_health (
+    await db`CREATE TABLE IF NOT EXISTS model_health (
       model_id TEXT PRIMARY KEY, maintenance_until TIMESTAMPTZ, last_error TEXT,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )\`;
-    const maintenanceRows = await db\`SELECT model_id FROM model_health WHERE maintenance_until > NOW()\`;
+    const maintenanceRows = await db`SELECT model_id FROM model_health WHERE maintenance_until > NOW()\`;
     const maintenanceIds = new Set(maintenanceRows.map(row => row.model_id));
     const availableModels = freeModels.filter(item => !maintenanceIds.has(item.id));
     const chosenModel = freeModels.find(item => item.label === text || item.id === text);
@@ -512,8 +512,8 @@ export default async function handler(req, res) {
       } catch (firstError) {
         console.error("Primary FreeModel attempt failed:", JSON.stringify({ model: selectedModel, status: firstError?.providerStatus ?? null, code: firstError?.providerCode ?? null, message: String(firstError?.message || "").slice(0, 300) }));
         if (maintenance(firstError)) {
-          await db\`INSERT INTO model_health (model_id, maintenance_until, last_error)
-            VALUES (\${selectedModel}, NOW() + INTERVAL '15 minutes', \${String(firstError?.providerCode || firstError?.message || "model_under_maintenance").slice(0, 300)})
+          await db`INSERT INTO model_health (model_id, maintenance_until, last_error)
+            VALUES (${selectedModel}, NOW() + INTERVAL '15 minutes', ${String(firstError?.providerCode || firstError?.message || "model_under_maintenance").slice(0, 300)})
             ON CONFLICT (model_id) DO UPDATE SET maintenance_until = EXCLUDED.maintenance_until, last_error = EXCLUDED.last_error, updated_at = NOW()\`;
         }
         if (!temporary(firstError) || selectedModel === fallbackModel) throw firstError;
@@ -522,8 +522,8 @@ export default async function handler(req, res) {
         } catch (retryError) {
           console.error("FreeModel retry failed:", JSON.stringify({ model: selectedModel, status: retryError?.providerStatus ?? null, code: retryError?.providerCode ?? null, message: String(retryError?.message || "").slice(0, 300) }));
           if (maintenance(retryError)) {
-            await db\`INSERT INTO model_health (model_id, maintenance_until, last_error)
-              VALUES (\${selectedModel}, NOW() + INTERVAL '15 minutes', \${String(retryError?.providerCode || retryError?.message || "model_under_maintenance").slice(0, 300)})
+            await db`INSERT INTO model_health (model_id, maintenance_until, last_error)
+              VALUES (${selectedModel}, NOW() + INTERVAL '15 minutes', ${String(retryError?.providerCode || retryError?.message || "model_under_maintenance").slice(0, 300)})
               ON CONFLICT (model_id) DO UPDATE SET maintenance_until = EXCLUDED.maintenance_until, last_error = EXCLUDED.last_error, updated_at = NOW()\`;
           }
           if (!temporary(retryError) || selectedModel === fallbackModel) throw retryError;
