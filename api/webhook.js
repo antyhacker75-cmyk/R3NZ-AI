@@ -99,11 +99,19 @@ export default async function handler(req, res) {
       console.error("Telegram bot token is not configured.");
       return res.status(503).send("Bot is not configured");
     }
-    const sendTelegramMessage = (...args) => sendTelegramMessageWithToken(...args, botToken);
-    const editTelegramMessage = (...args) => editTelegramMessageWithToken(...args, botToken);
-    const getTelegramFile = (...args) => getTelegramFileWithToken(...args, botToken);
-    const downloadTelegramFile = (fileId, maxBytes) => downloadTelegramFileWithToken(fileId, maxBytes, botToken);
-    const sendTelegramDocument = (...args) => sendTelegramDocumentWithToken(...args, botToken);
+    // Bind the selected dashboard token in the actual final parameter position
+    // of each Telegram helper. Explicit signatures prevent the token from being
+    // mistaken for options, caption, or other optional arguments.
+    const sendTelegramMessage = (chatId, text, options = {}) =>
+      sendTelegramMessageWithToken(chatId, text, options, botToken);
+    const editTelegramMessage = (chatId, messageId, text, options = {}) =>
+      editTelegramMessageWithToken(chatId, messageId, text, options, botToken);
+    const getTelegramFile = fileId =>
+      getTelegramFileWithToken(fileId, botToken);
+    const downloadTelegramFile = (fileId, maxBytes) =>
+      downloadTelegramFileWithToken(fileId, maxBytes, botToken);
+    const sendTelegramDocument = (chatId, filename, buffer, mimeType, caption = "") =>
+      sendTelegramDocumentWithToken(chatId, filename, buffer, mimeType, caption, botToken);
 
     const claimed = await db`INSERT INTO processed_updates (update_id) VALUES (${update.update_id}) ON CONFLICT DO NOTHING RETURNING update_id`;
     if (!claimed.length) return res.status(200).send("duplicate");
