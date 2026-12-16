@@ -106,11 +106,9 @@ export default async function handler(req, res) {
     await db`CREATE TABLE IF NOT EXISTS pending_channel_requests (
       telegram_id TEXT PRIMARY KEY,
       message_payload JSONB NOT NULL,
-      expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '20 minutes'),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`;
-    await db`DELETE FROM pending_channel_requests WHERE expires_at < NOW()`;
-    await db`CREATE TABLE IF NOT EXISTS telegram_bot_config (
+     await db`CREATE TABLE IF NOT EXISTS telegram_bot_config (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       token_ciphertext TEXT NOT NULL,
       token_iv TEXT NOT NULL,
@@ -151,7 +149,7 @@ export default async function handler(req, res) {
         (joined.status === "restricted" && joined.is_member === true);
       if (!isJoined) return res.status(200).send("not_a_join_event");
       const [pending] = await db`SELECT message_payload FROM pending_channel_requests
-        WHERE telegram_id = ${joinedUserId} AND expires_at > NOW() LIMIT 1`;
+        WHERE telegram_id = ${joinedUserId} LIMIT 1`;
       if (!pending?.message_payload) return res.status(200).send("no_pending_request");
       message = pending.message_payload;
       resumedAfterChannelJoin = true;
@@ -244,15 +242,14 @@ export default async function handler(req, res) {
           ]]
         };
         if (!joined) {
-          await db`INSERT INTO pending_channel_requests (telegram_id, message_payload, expires_at)
-            VALUES (${telegramId}, ${JSON.stringify(message)}::jsonb, NOW() + INTERVAL '20 minutes')
+          await db`INSERT INTO pending_channel_requests (telegram_id, message_payload)
+            VALUES (${telegramId}, ${JSON.stringify(message)}::jsonb)
             ON CONFLICT (telegram_id) DO UPDATE SET
               message_payload = EXCLUDED.message_payload,
-              expires_at = EXCLUDED.expires_at,
               created_at = NOW()`;
           await sendTelegramMessage(
             chatId,
-            "Please join our required Telegram channel. I'll automatically continue your pending request once Telegram confirms you've joined. Your request is kept for 20 minutes.",
+            "Please join our required Telegram channel. I'll automatically continue your pending request as soon as Telegram confirms you've joined.",
             { replyMarkup: joinKeyboard }
           );
           return res.status(200).send("channel_required");
