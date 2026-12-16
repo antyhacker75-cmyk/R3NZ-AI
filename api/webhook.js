@@ -290,6 +290,13 @@ export default async function handler(req, res) {
           channelId: settings.required_channel_id,
           error: String(error?.message || error).slice(0, 400)
         }));
+        // Keep the original request so the user can retry the manual check
+        // after the administrator fixes the bot/channel access configuration.
+        await db`INSERT INTO pending_channel_requests (telegram_id, message_payload)
+          VALUES (${telegramId}, ${JSON.stringify(message)}::jsonb)
+          ON CONFLICT (telegram_id) DO UPDATE SET
+            message_payload = EXCLUDED.message_payload,
+            created_at = NOW()`;
         await sendTelegramMessage(
           chatId,
           "I couldn't verify channel membership. Please open the channel using the button. If you have already joined, the administrator needs to check that this bot is an administrator of the channel and that the configured channel ID is correct.",
