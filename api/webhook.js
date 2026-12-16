@@ -494,7 +494,6 @@ export default async function handler(req, res) {
 
       selectedModel = user?.preferred_model || settings.default_model;
       responseModel = selectedModel;
-      let lastEditAt = 0;
       const runAttempt = async (model, timeoutMs) => {
         streamedAnswer = "";
         return streamFreeModel({
