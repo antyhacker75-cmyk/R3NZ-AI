@@ -391,6 +391,10 @@ export default async function handler(req, res) {
     }
 
     if (chosenModel) {
+      if (maintenanceIds.has(chosenModel.id)) {
+        await sendTelegramMessage(chatId, "⚠️ " + chosenModel.label + " is temporarily under maintenance and has been hidden. Use /model to choose an available model.");
+        return res.status(200).send("model_under_maintenance");
+      }
       await db`UPDATE users SET preferred_model = ${chosenModel.id}, updated_at = NOW() WHERE telegram_id = ${telegramId}`;
       await sendTelegramMessage(chatId,
         "✅ Model changed to <b>" + escapeTelegramHtml(chosenModel.label) + "</b>.\nThis selection is saved to your account.",
