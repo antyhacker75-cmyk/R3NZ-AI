@@ -25,30 +25,30 @@ function requestsGeneratedFile(value) {
 
 function extractArtifactFromAnswer(answer, request = "") {
   const source = String(answer || "");
-  const blocks = [...source.matchAll(/\x60{3}([a-zA-Z0-9+#.-]*)\\s*\\n([\\s\\S]*?)\\n\x60{3}/g)];
+  const blocks = [...source.matchAll(/\x60{3}([a-zA-Z0-9+#.-]*)\s*\n([\s\S]*?)\n\x60{3}/g)];
   if (!blocks.length) return null;
   const extensions = { javascript: "js", js: "js", typescript: "ts", ts: "ts", python: "py", py: "py", php: "php", html: "html", css: "css", json: "json", bash: "sh", sh: "sh", sql: "sql", xml: "xml", text: "txt", txt: "txt", markdown: "md", md: "md" };
-  const requestedLanguage = String(request).match(/\\b(php|javascript|typescript|python|html|css|json|sql|bash|shell|xml)\\b/i)?.[1]?.toLowerCase();
+  const requestedLanguage = String(request).match(/\b(php|javascript|typescript|python|html|css|json|sql|bash|shell|xml)\b/i)?.[1]?.toLowerCase();
   const requestedExt = requestedLanguage ? (extensions[requestedLanguage] || requestedLanguage) : null;
   let selected = blocks;
   if (requestedExt) {
     selected = blocks.filter(block => {
       const language = String(block[1] || "").toLowerCase();
       const ext = extensions[language] || language;
-      return ext === requestedExt || (requestedExt === "php" && /<\\?php/i.test(block[2]));
+      return ext === requestedExt || (requestedExt === "php" && /<\?php/i.test(block[2]));
     }).slice(0, 1);
     if (!selected.length) return null;
   }
   const files = selected.map((block, index) => {
     const before = source.slice(Math.max(0, block.index - 300), block.index);
-    const inBlock = String(block[2] || "").match(/(?:save(?: it)? as|filename|file name)\\s*[:=]?\\s*([a-zA-Z0-9_.-]+\\.[a-zA-Z0-9]+)/i);
-    const named = inBlock || before.match(/(?:save(?: it)? as|save this as|filename|file name)\\s*[:=]?\\s*([a-zA-Z0-9_.-]+\\.[a-zA-Z0-9]+)/i);
+    const inBlock = String(block[2] || "").match(/(?:save(?: it)? as|filename|file name)\s*[:=]?\s*([a-zA-Z0-9_.-]+\.[a-zA-Z0-9]+)/i);
+    const named = inBlock || before.match(/(?:save(?: it)? as|save this as|filename|file name)\s*[:=]?\s*([a-zA-Z0-9_.-]+\.[a-zA-Z0-9]+)/i);
     const language = String(block[1] || "").toLowerCase();
-    const ext = requestedExt || extensions[language] || (/<\\?php/i.test(block[2]) ? "php" : "txt");
+    const ext = requestedExt || extensions[language] || (/<\?php/i.test(block[2]) ? "php" : "txt");
     const defaultName = requestedExt === "php" ? "index.php" : (selected.length === 1 ? "generated." + ext : "file-" + (index + 1) + "." + ext);
     return { path: named?.[1] || defaultName, content: block[2] };
   });
-  return { name: files.length === 1 ? files[0].path.replace(/\\.[^.]+$/, "") : "r3nz-ai-project", files };
+  return { name: files.length === 1 ? files[0].path.replace(/\.[^.]+$/, "") : "r3nz-ai-project", files };
 }
 
 function parseArtifactSpec(value) {
