@@ -364,13 +364,6 @@ export default async function handler(req, res) {
       { label: "GLM-5.3 Flash", id: "glm-5.3-flash", vision: false },
       { label: "DeepSeek V4.1 Flash 1017", id: "deepseek-v4.1-flash-1017", vision: true }
     ];
-    await db`CREATE TABLE IF NOT EXISTS model_health (
-      model_id TEXT PRIMARY KEY, maintenance_until TIMESTAMPTZ, last_error TEXT,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )`;
-    const maintenanceRows = await db`SELECT model_id FROM model_health WHERE maintenance_until > NOW()`;
-    const maintenanceIds = new Set(maintenanceRows.map(row => row.model_id));
-    const availableModels = freeModels.filter(item => !maintenanceIds.has(item.id));
     const chosenModel = freeModels.find(item => item.label === text || item.id === text);
 
     if (text === "⬅️ Main menu" || text === "💬 Chat") {
@@ -380,6 +373,18 @@ export default async function handler(req, res) {
 
     if (text === "/model" || text === "🤖 Models") {
       const current = user?.preferred_model || settings.default_model;
+      let maintenanceIds = new Set();
+      try {
+        await db`CREATE TABLE IF NOT EXISTS model_health (
+          model_id TEXT PRIMARY KEY, maintenance_until TIMESTAMPTZ, last_error TEXT,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`;
+        const maintenanceRows = await db`SELECT model_id FROM model_health WHERE maintenance_until > NOW()`;
+        maintenanceIds = new Set(maintenanceRows.map(row => row.model_id));
+      } catch (healthError) {
+        console.error("Model health lookup failed; showing all models:", healthError?.message || healthError);
+      }
+      const availableModels = freeModels.filter(item => !maintenanceIds.has(item.id));
       const visibleModels = availableModels.length ? availableModels : [freeModels.find(item => item.id === "deepseek-v4.1-flash-1017")];
       const rows = [];
       for (let i = 0; i < visibleModels.length; i += 2) rows.push(visibleModels.slice(i, i + 2).map(item => ({ text: item.label })));
@@ -391,7 +396,14 @@ export default async function handler(req, res) {
     }
 
     if (chosenModel) {
-      if (maintenanceIds.has(chosenModel.id)) {
+      let modelIsUnderMaintenance = false;
+      try {
+        const [health] = await db`SELECT model_id FROM model_health WHERE model_id = ${chosenModel.id} AND maintenance_until > NOW()`;
+        modelIsUnderMaintenance = Boolean(health);
+      } catch (healthError) {
+        console.error("Selected model health lookup failed:", healthError?.message || healthError);
+      }
+      if (modelIsUnderMaintenance) {
         await sendTelegramMessage(chatId, "⚠️ " + chosenModel.label + " is temporarily under maintenance and has been hidden. Use /model to choose an available model.");
         return res.status(200).send("model_under_maintenance");
       }
