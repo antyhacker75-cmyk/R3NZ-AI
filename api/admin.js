@@ -84,7 +84,7 @@ export default async function handler(req, res) {
           updated_at = NOW()
       `;
       const webhookUrl = process.env.TELEGRAM_WEBHOOK_URL || "https://r3nzai.vercel.app/api/webhook";
-      const webhookPayload = { url: webhookUrl, allowed_updates: ["message"] };
+      const webhookPayload = { url: webhookUrl, allowed_updates: ["message", "chat_member"] };
       if (process.env.TELEGRAM_WEBHOOK_SECRET) webhookPayload.secret_token = process.env.TELEGRAM_WEBHOOK_SECRET;
       const webhookResponse = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
         method: "POST",
@@ -111,7 +111,7 @@ export default async function handler(req, res) {
       if (!token) return send(res, 503, { error: "No Telegram bot token is configured. Enter one in Bot connection." });
 
       const webhookUrl = process.env.TELEGRAM_WEBHOOK_URL || "https://r3nzai.vercel.app/api/webhook";
-      const payload = { url: webhookUrl, allowed_updates: ["message"] };
+      const payload = { url: webhookUrl, allowed_updates: ["message", "chat_member"] };
       if (process.env.TELEGRAM_WEBHOOK_SECRET) {
         payload.secret_token = process.env.TELEGRAM_WEBHOOK_SECRET;
       }
