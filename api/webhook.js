@@ -218,14 +218,32 @@ export default async function handler(req, res) {
       }
       try {
         const joined = await isTelegramChannelMember(settings.required_channel_id, telegramId, botToken);
+        const joinKeyboard = {
+          inline_keyboard: [[
+            { text: "📢 Join Channel", url: settings.required_channel_url }
+          ]]
+        };
         if (!joined) {
-          await sendTelegramMessage(chatId, "Please join the required channel first, then send your message again:\n" + settings.required_channel_url);
+          await sendTelegramMessage(
+            chatId,
+            "Please join our required Telegram channel, then send your message again so I can check your membership.",
+            { replyMarkup: joinKeyboard }
+          );
           return res.status(200).send("channel_required");
         }
       } catch (error) {
-        console.error("Telegram channel membership check failed:", error?.message || error);
-        await sendTelegramMessage(chatId, "I couldn't verify your channel membership right now. Please try again shortly.");
+        // A failed getChatMember call is not the same as a confirmed non-member.
+        console.error("Telegram channel membership check failed:", JSON.stringify({
+          channelId: settings.required_channel_id,
+          error: String(error?.message || error).slice(0, 400)
+        }));
+        await sendTelegramMessage(
+          chatId,
+          "I couldn't verify channel membership. Please open the channel using the button. If you have already joined, the administrator needs to check that this bot is an administrator of the channel and that the configured channel ID is correct.",
+          { replyMarkup: { inline_keyboard: [[{ text: "📢 Open Channel", url: settings.required_channel_url }]] } }
+        );
         return res.status(200).send("channel_check_error");
+      }
       }
     }
 
