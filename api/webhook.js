@@ -23,6 +23,20 @@ function requestsGeneratedFile(value) {
   return /\b(send|give|export|download|make|create|generate|save)\b.{0,70}\b(as\s+)?(a\s+)?(file|document|zip|html|pdf|spreadsheet|workbook|project\s+files|folder)\b|\b(file|document|zip|html|pdf|spreadsheet|workbook)\b.{0,70}\b(send|attach|download|package)\b/i.test(String(value || ""));
 }
 
+function extractArtifactFromAnswer(answer) {
+  const source = String(answer || "");
+  const blocks = [...source.matchAll(/\u0060{3}([a-zA-Z0-9+#.-]*)\s*\n([\s\S]*?)\n\u0060{3}/g)];
+  if (!blocks.length) return null;
+  const extensions = { javascript: "js", js: "js", typescript: "ts", python: "py", php: "php", html: "html", css: "css", json: "json", bash: "sh", sh: "sh", sql: "sql", xml: "xml", text: "txt", txt: "txt", markdown: "md", md: "md" };
+  const files = blocks.map((block, index) => {
+    const before = source.slice(Math.max(0, block.index - 240), block.index);
+    const named = before.match(/(?:save this as|filename|file name)\s*[^\w]*([a-zA-Z0-9_.-]+\.[a-zA-Z0-9]+)/i);
+    const ext = extensions[String(block[1] || "").toLowerCase()] || "txt";
+    return { path: named?.[1] || (blocks.length === 1 ? "generated." + ext : "file-" + (index + 1) + "." + ext), content: block[2] };
+  });
+  return { name: files.length === 1 ? files[0].path.replace(/\.[^.]+$/, "") : "r3nz-ai-project", files };
+}
+
 function parseArtifactSpec(value) {
   const raw = String(value || "").trim()
     .replace(/^\uFEFF/, "")
@@ -429,24 +443,19 @@ export default async function handler(req, res) {
     let artifactError = null;
     if (wantsGeneratedFile) {
       try {
-        const artifactResponse = await streamFreeModel({
-          model: user?.preferred_model || settings.default_model,
-          systemPrompt: [
-            "You are R3NZ-AI's file-construction engine.",
-            "Convert the user's request and the assistant's answer into a complete, useful downloadable artifact.",
-            "Choose the best file format yourself. Return ONLY valid JSON, no markdown fences or commentary.",
-            'Required JSON shape: {"name":"short-file-name","files":[{"path":"relative/path.ext","content":"complete UTF-8 file content"}]}',
-            "For a single standalone document or webpage, return one file using its suitable extension.",
-            "For a website, app, code project, or multi-file deliverable, return all necessary files with sensible relative paths; related assets must be included.",
-            "The server packages multiple files as a ZIP. Do not use absolute paths, parent-directory segments, binary data, or external dependencies unless needed.",
-            "Keep the package focused, complete, and within 8 MB. Never include secrets or claim files were tested when they were not."
-          ].join("\n"),
-          messages: [
-            { role: "user", content: "User request:\n" + originalRequest + "\n\nAssistant response / source material:\n" + answer }
-          ],
-          timeoutMs: 10000
-        });
-        generatedArtifact = await createAiArtifact(parseArtifactSpec(artifactResponse));
+        // Reuse code already generated in the assistant answer; no second AI call is needed.
+        const answerArtifact = extractArtifactFromAnswer(answer);
+        if (answerArtifact) {
+          generatedArtifact = await createAiArtifact(answerArtifact);
+        } else {
+          const artifactResponse = await streamFreeModel({
+            model: selectedModel || user?.preferred_model || settings.default_model,
+            systemPrompt: "Return only JSON: {\"name\":\"file-name\",\"files\":[{\"path\":\"relative/file.ext\",\"content\":\"complete file content\"}]}. Convert the user's request and answer into a complete artifact. No absolute paths or parent-directory segments.",
+            messages: [{ role: "user", content: "Request:\n" + originalRequest + "\n\nAnswer:\n" + answer }],
+            timeoutMs: 25000
+          });
+          generatedArtifact = await createAiArtifact(parseArtifactSpec(artifactResponse));
+        }
       } catch (error) {
         artifactError = error?.message || "File generation failed.";
         console.error("AI artifact generation failed:", artifactError);
