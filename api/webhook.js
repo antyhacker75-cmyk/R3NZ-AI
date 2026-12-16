@@ -367,8 +367,8 @@ export default async function handler(req, res) {
     await db`CREATE TABLE IF NOT EXISTS model_health (
       model_id TEXT PRIMARY KEY, maintenance_until TIMESTAMPTZ, last_error TEXT,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )\`;
-    const maintenanceRows = await db`SELECT model_id FROM model_health WHERE maintenance_until > NOW()\`;
+    )`;
+    const maintenanceRows = await db`SELECT model_id FROM model_health WHERE maintenance_until > NOW()`;
     const maintenanceIds = new Set(maintenanceRows.map(row => row.model_id));
     const availableModels = freeModels.filter(item => !maintenanceIds.has(item.id));
     const chosenModel = freeModels.find(item => item.label === text || item.id === text);
@@ -385,7 +385,7 @@ export default async function handler(req, res) {
       for (let i = 0; i < visibleModels.length; i += 2) rows.push(visibleModels.slice(i, i + 2).map(item => ({ text: item.label })));
       rows.push([{ text: "⬅️ Main menu" }]);
       await sendTelegramMessage(chatId,
-        "🤖 <b>Choose your AI model</b>\\nYour choice is saved to your account and only changes your own chats.\\n\\nCurrent: <code>" + escapeTelegramHtml(current) + "</code>\\n\\nFreeModel models (models under maintenance are hidden):",
+        "🤖 <b>Choose your AI model</b>\nYour choice is saved to your account and only changes your own chats.\n\nCurrent: <code>" + escapeTelegramHtml(current) + "</code>\n\nFreeModel models (models under maintenance are hidden):",
         { parseMode: "HTML", replyMarkup: { keyboard: rows, resize_keyboard: true, is_persistent: true, input_field_placeholder: "Choose a model…" } });
       return res.status(200).send("model_menu");
     }
@@ -514,7 +514,7 @@ export default async function handler(req, res) {
         if (maintenance(firstError)) {
           await db`INSERT INTO model_health (model_id, maintenance_until, last_error)
             VALUES (${selectedModel}, NOW() + INTERVAL '15 minutes', ${String(firstError?.providerCode || firstError?.message || "model_under_maintenance").slice(0, 300)})
-            ON CONFLICT (model_id) DO UPDATE SET maintenance_until = EXCLUDED.maintenance_until, last_error = EXCLUDED.last_error, updated_at = NOW()\`;
+            ON CONFLICT (model_id) DO UPDATE SET maintenance_until = EXCLUDED.maintenance_until, last_error = EXCLUDED.last_error, updated_at = NOW()`;
         }
         if (!temporary(firstError) || selectedModel === fallbackModel) throw firstError;
         try {
@@ -524,7 +524,7 @@ export default async function handler(req, res) {
           if (maintenance(retryError)) {
             await db`INSERT INTO model_health (model_id, maintenance_until, last_error)
               VALUES (${selectedModel}, NOW() + INTERVAL '15 minutes', ${String(retryError?.providerCode || retryError?.message || "model_under_maintenance").slice(0, 300)})
-              ON CONFLICT (model_id) DO UPDATE SET maintenance_until = EXCLUDED.maintenance_until, last_error = EXCLUDED.last_error, updated_at = NOW()\`;
+              ON CONFLICT (model_id) DO UPDATE SET maintenance_until = EXCLUDED.maintenance_until, last_error = EXCLUDED.last_error, updated_at = NOW()`;
           }
           if (!temporary(retryError) || selectedModel === fallbackModel) throw retryError;
           responseModel = fallbackModel;
