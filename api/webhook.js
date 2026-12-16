@@ -23,18 +23,32 @@ function requestsGeneratedFile(value) {
   return /\b(send|give|export|download|make|create|generate|save)\b.{0,70}\b(as\s+)?(a\s+)?(file|document|zip|html|pdf|spreadsheet|workbook|project\s+files|folder)\b|\b(file|document|zip|html|pdf|spreadsheet|workbook)\b.{0,70}\b(send|attach|download|package)\b/i.test(String(value || ""));
 }
 
-function extractArtifactFromAnswer(answer) {
+function extractArtifactFromAnswer(answer, request = "") {
   const source = String(answer || "");
-  const blocks = [...source.matchAll(/\u0060{3}([a-zA-Z0-9+#.-]*)\s*\n([\s\S]*?)\n\u0060{3}/g)];
+  const blocks = [...source.matchAll(/\x60{3}([a-zA-Z0-9+#.-]*)\\s*\\n([\\s\\S]*?)\\n\x60{3}/g)];
   if (!blocks.length) return null;
-  const extensions = { javascript: "js", js: "js", typescript: "ts", python: "py", php: "php", html: "html", css: "css", json: "json", bash: "sh", sh: "sh", sql: "sql", xml: "xml", text: "txt", txt: "txt", markdown: "md", md: "md" };
-  const files = blocks.map((block, index) => {
-    const before = source.slice(Math.max(0, block.index - 240), block.index);
-    const named = before.match(/(?:save this as|filename|file name)\s*[^\w]*([a-zA-Z0-9_.-]+\.[a-zA-Z0-9]+)/i);
-    const ext = extensions[String(block[1] || "").toLowerCase()] || "txt";
-    return { path: named?.[1] || (blocks.length === 1 ? "generated." + ext : "file-" + (index + 1) + "." + ext), content: block[2] };
+  const extensions = { javascript: "js", js: "js", typescript: "ts", ts: "ts", python: "py", py: "py", php: "php", html: "html", css: "css", json: "json", bash: "sh", sh: "sh", sql: "sql", xml: "xml", text: "txt", txt: "txt", markdown: "md", md: "md" };
+  const requestedLanguage = String(request).match(/\\b(php|javascript|typescript|python|html|css|json|sql|bash|shell|xml)\\b/i)?.[1]?.toLowerCase();
+  const requestedExt = requestedLanguage ? (extensions[requestedLanguage] || requestedLanguage) : null;
+  let selected = blocks;
+  if (requestedExt) {
+    selected = blocks.filter(block => {
+      const language = String(block[1] || "").toLowerCase();
+      const ext = extensions[language] || language;
+      return ext === requestedExt || (requestedExt === "php" && /<\\?php/i.test(block[2]));
+    }).slice(0, 1);
+    if (!selected.length) return null;
+  }
+  const files = selected.map((block, index) => {
+    const before = source.slice(Math.max(0, block.index - 300), block.index);
+    const inBlock = String(block[2] || "").match(/(?:save(?: it)? as|filename|file name)\\s*[:=]?\\s*([a-zA-Z0-9_.-]+\\.[a-zA-Z0-9]+)/i);
+    const named = inBlock || before.match(/(?:save(?: it)? as|save this as|filename|file name)\\s*[:=]?\\s*([a-zA-Z0-9_.-]+\\.[a-zA-Z0-9]+)/i);
+    const language = String(block[1] || "").toLowerCase();
+    const ext = requestedExt || extensions[language] || (/<\\?php/i.test(block[2]) ? "php" : "txt");
+    const defaultName = requestedExt === "php" ? "index.php" : (selected.length === 1 ? "generated." + ext : "file-" + (index + 1) + "." + ext);
+    return { path: named?.[1] || defaultName, content: block[2] };
   });
-  return { name: files.length === 1 ? files[0].path.replace(/\.[^.]+$/, "") : "r3nz-ai-project", files };
+  return { name: files.length === 1 ? files[0].path.replace(/\\.[^.]+$/, "") : "r3nz-ai-project", files };
 }
 
 function parseArtifactSpec(value) {
@@ -455,6 +469,9 @@ export default async function handler(req, res) {
         model: selectedModel,
         systemPrompt: [
           settings.system_prompt,
+          wantsGeneratedFile
+            ? "When the user asks you to send or create a file, you CAN provide a real attachment through this bot. Never claim that you cannot attach files. Put the requested file's complete contents in exactly one fenced code block labeled with the requested language (for example php). Do not add separate fenced blocks for setup commands, SQL examples, or notes when a single source file was requested. State a sensible filename such as index.php before the code block."
+            : "",
           "Current user profile (metadata provided by Telegram in this chat):",
           `Telegram account ID: ${telegramId}`,
           `Username: ${username ? "@" + username : "not set"}`,
@@ -502,13 +519,18 @@ export default async function handler(req, res) {
         const providerMessage = String(error?.message || "");
         const isSafetyRejection = /safety|content.?filter|moderation|policy rejection/i.test(providerMessage) ||
           /safety|moderation|content.?filter/i.test(String(error?.providerCode || "") + " " + String(error?.providerType || ""));
+        const status = Number(error?.providerStatus || 0);
+        const code = String(error?.providerCode || error?.providerType || "").trim();
+        const providerHint = status
+          ? " (FreeModel HTTP " + status + (code ? ", " + code : "") + ")"
+          : code ? " (" + code + ")" : "";
         const messageText = /does not support image input|unsupported_content/i.test(providerMessage)
           ? "This model does not support image input. Please choose a vision-capable model and try again."
           : isSafetyRejection
             ? "FreeModel's safety filter rejected this request for the selected model. Try another model or start a fresh chat with /clear. If even 'Hello' is rejected, please report the model name to the administrator."
             : imageId && /5 MB|supported image formats|image file path/i.test(providerMessage)
               ? providerMessage
-              : "The selected AI model could not complete this request. Please try another model. If the problem continues, contact the administrator with the model name.";
+              : "The selected AI model could not complete this request" + providerHint + ". Please try again or select another model. The provider error is recorded in the Vercel function logs.";
         let notified = false;
         if (liveMessage?.message_id) {
           try {
@@ -527,6 +549,9 @@ export default async function handler(req, res) {
       }
     }
 
+    if (wantsGeneratedFile) {
+      answer = answer.replace(/I can't attach actual files through this chat[, ]*/i, "");
+    }
     await db`INSERT INTO messages (telegram_id, role, content) VALUES (${telegramId}, 'assistant', ${answer})`;
 
     const formattedChunks = splitTelegramHtml(markdownToTelegramHtml(answer || " "));
@@ -540,7 +565,7 @@ export default async function handler(req, res) {
     if (wantsGeneratedFile) {
       try {
         // Reuse code already generated in the assistant answer; no second AI call is needed.
-        const answerArtifact = extractArtifactFromAnswer(answer);
+        const answerArtifact = extractArtifactFromAnswer(answer, originalRequest);
         if (answerArtifact) {
           generatedArtifact = await createAiArtifact(answerArtifact);
         } else {
