@@ -327,7 +327,7 @@ export default async function handler(req, res) {
       activeLiveMessage = liveMessage;
       let lastEditAt = 0;
 
-      answer = await streamFreeModel({
+      const aiRequest = streamFreeModel({
         model: user?.preferred_model || settings.default_model,
         systemPrompt: [
           settings.system_prompt,
@@ -354,6 +354,14 @@ export default async function handler(req, res) {
           }
         }
       });
+      let aiTimeout;
+      try {
+        answer = await Promise.race([aiRequest, new Promise((_, reject) => {
+          aiTimeout = setTimeout(() => reject(new Error("AI response timed out after 35 seconds")), 35000);
+        })]);
+      } finally {
+        clearTimeout(aiTimeout);
+      }
     } catch (error) {
       console.error("FreeModel request failed:", error?.message || error);
       if (streamedAnswer.trim()) {
@@ -365,10 +373,19 @@ export default async function handler(req, res) {
           : imageId && /5 MB|supported image formats|image file path/i.test(error?.message || "")
             ? error.message
             : "The AI service is temporarily unavailable. Please try again shortly.";
+        let notified = false;
         if (liveMessage?.message_id) {
-          await editTelegramMessage(chatId, liveMessage.message_id, messageText).catch(() => {});
-        } else {
-          await sendTelegramMessage(chatId, messageText);
+          try {
+            await editTelegramMessage(chatId, liveMessage.message_id, messageText);
+            notified = true;
+          } catch (editError) {
+            console.error("Could not replace AI loading message:", editError?.message || editError);
+          }
+        }
+        if (!notified) {
+          await sendTelegramMessage(chatId, messageText).catch(sendError => {
+            console.error("Could not send AI failure notice:", sendError?.message || sendError);
+          });
         }
         return res.status(200).send("ai_error");
       }
@@ -426,10 +443,19 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error("Telegram webhook error:", error?.message || error);
     const notice = "Connection interrupted while processing your request. Please send it again in a moment.";
+    let notified = false;
     if (activeChatId && activeLiveMessage?.message_id) {
-      await editTelegramMessage(activeChatId, activeLiveMessage.message_id, notice).catch(() => {});
-    } else if (activeChatId) {
-      await sendTelegramMessage(activeChatId, notice).catch(() => {});
+      try {
+        await editTelegramMessage(activeChatId, activeLiveMessage.message_id, notice);
+        notified = true;
+      } catch (editError) {
+        console.error("Could not replace webhook loading message:", editError?.message || editError);
+      }
+    }
+    if (!notified && activeChatId) {
+      await sendTelegramMessage(activeChatId, notice).catch(sendError => {
+        console.error("Could not send webhook failure notice:", sendError?.message || sendError);
+      });
     }
     return res.status(200).send("handled");
   }
