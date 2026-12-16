@@ -216,12 +216,6 @@ export default async function handler(req, res) {
         updated_at = NOW()
     `;
 
-    if (text.startsWith("/start") || text.startsWith("/help") || text === "❔ Help") {
-      await sendTelegramMessage(chatId,
-        "Welcome to R3NZ-AI.\n\nSend a message, image, or supported document to chat. Use the menu buttons below to choose your AI model, view recent history, open your profile, or clear your conversation. You can also use /start, /help, /profile, /bio, /clear, /model, and /export. Supported files: TXT, MD, JSON, CSV, XML, source code, PDF, DOCX, ZIP (10 MB max). Ask me to send an answer as a file and I can create a single file or package a multi-file project as ZIP.");
-      return res.status(200).send("ok");
-    }
-
     const [user] = await db`SELECT status, telegram_id, username, first_name, last_name, language_code, is_premium, bio, preferred_model FROM users WHERE telegram_id = ${telegramId} LIMIT 1`;
 
     if (text === "/profile" || text === "/whoami" || text === "👤 Profile") {
@@ -308,8 +302,20 @@ export default async function handler(req, res) {
       }
       if (resumedAfterChannelJoin || manualChannelVerification) {
         await db`DELETE FROM pending_channel_requests WHERE telegram_id = ${telegramId}`;
-        await sendTelegramMessage(chatId, "✅ Channel membership verified. Continuing your previous request now…", { keyboard: false });
+        await sendTelegramMessage(
+          chatId,
+          "🎉 <b>Congratulations! You're now a member of our channel.</b>\n\n" +
+            "👋 Welcome to <b>R3NZ-AI</b>! Your membership has been verified successfully. " +
+            "I'll now continue with the activity you requested.",
+          { parseMode: "HTML", keyboard: false }
+        );
       }
+    }
+
+    if (text.startsWith("/start") || text.startsWith("/help") || text === "❔ Help") {
+      await sendTelegramMessage(chatId,
+        "Welcome to R3NZ-AI.\n\nSend a message, image, or supported document to chat. Use the menu buttons below to choose your AI model, view recent history, open your profile, or clear your conversation. You can also use /start, /help, /profile, /bio, /clear, /model, and /export. Supported files: TXT, MD, JSON, CSV, XML, source code, PDF, DOCX, ZIP (10 MB max). Ask me to send an answer as a file and I can create a single file or package a multi-file project as ZIP.");
+      return res.status(200).send("ok");
     }
 
     if (settings?.require_approval !== false && (!user || user.status !== "approved")) {
