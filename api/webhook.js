@@ -244,7 +244,6 @@ export default async function handler(req, res) {
         );
         return res.status(200).send("channel_check_error");
       }
-      }
     }
 
     if (settings?.require_approval !== false && (!user || user.status !== "approved")) {
