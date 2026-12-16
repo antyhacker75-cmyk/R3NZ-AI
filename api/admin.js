@@ -31,6 +31,7 @@ export default async function handler(req, res) {
     const db = sql();
     if (req.method === "GET") {
       const [settings] = await db`SELECT bot_enabled, default_model, system_prompt, require_approval, channel_gate_enabled, required_channel_id, required_channel_url FROM app_settings WHERE id = 1`;
+      const [botConnection] = await db`SELECT bot_username, bot_name, updated_at FROM telegram_bot_config WHERE id = 1`;
       const users = await db`
         SELECT telegram_id, username, first_name, status, created_at, updated_at
         FROM users ORDER BY created_at DESC LIMIT 250
@@ -42,7 +43,7 @@ export default async function handler(req, res) {
           (SELECT COUNT(*)::int FROM messages) AS messages
         FROM users
       `;
-      return send(res, 200, { settings, users, counts });
+      return send(res, 200, { settings, users, counts, bot_connection: botConnection || null });
     }
 
     const body = req.body || {};
