@@ -477,8 +477,7 @@ export default async function handler(req, res) {
     let liveMessage = null;
     let answer = "";
     let streamedAnswer = "";
-    try {
-      if (imageId) imageDataUrl = await getTelegramFile(imageId);
+    if (imageId) imageDataUrl = await getTelegramFile(imageId);
 
       if (imageDataUrl && history.length) {
         const last = history[history.length - 1];
@@ -546,8 +545,7 @@ export default async function handler(req, res) {
           answer = await runAttempt(fallbackModel, 9000);
         }
       }
-      if (responseModel !== selectedModel) answer = "⚠️ " + selectedModel + " was temporarily unavailable. This reply was generated using DeepSeek V4.1 Flash 1017 instead.\n\n" + answer;
-    }
+    if (responseModel !== selectedModel) answer = "⚠️ " + selectedModel + " was temporarily unavailable. This reply was generated using DeepSeek V4.1 Flash 1017 instead.\n\n" + answer;
 
     if (wantsGeneratedFile) {
       answer = answer.replace(/I can't attach actual files through this chat[, ]*/i, "");
