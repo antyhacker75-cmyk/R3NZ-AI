@@ -65,6 +65,8 @@ function imageFileId(message) {
 }
 
 export default async function handler(req, res) {
+  let activeChatId = null;
+  let activeLiveMessage = null;
   if (req.method !== "POST") return res.status(405).send("Method not allowed");
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
   // Enforce Telegram's webhook secret when configured. If it is absent,
@@ -111,6 +113,7 @@ export default async function handler(req, res) {
 
     const telegramId = String(message.from.id);
     const chatId = String(message.chat.id);
+    activeChatId = chatId;
     const username = message.from.username || null;
     const firstName = message.from.first_name || "Telegram user";
     const lastName = message.from.last_name || null;
@@ -320,7 +323,8 @@ export default async function handler(req, res) {
         ];
       }
 
-      liveMessage = await sendTelegramMessage(chatId, imageId ? "🖼️ Image received. Analyzing…" : "Thinking…", { keyboard: false });
+      liveMessage = await sendTelegramMessage(chatId, imageId ? "🖼️ Image received. Connecting to AI…" : "Connecting to AI…", { keyboard: false });
+      activeLiveMessage = liveMessage;
       let lastEditAt = 0;
 
       answer = await streamFreeModel({
@@ -396,7 +400,8 @@ export default async function handler(req, res) {
           ].join("\n"),
           messages: [
             { role: "user", content: "User request:\n" + originalRequest + "\n\nAssistant response / source material:\n" + answer }
-          ]
+          ],
+          timeoutMs: 10000
         });
         generatedArtifact = await createAiArtifact(parseArtifactSpec(artifactResponse));
       } catch (error) {
@@ -420,6 +425,12 @@ export default async function handler(req, res) {
     return res.status(200).send("ok");
   } catch (error) {
     console.error("Telegram webhook error:", error?.message || error);
+    const notice = "Connection interrupted while processing your request. Please send it again in a moment.";
+    if (activeChatId && activeLiveMessage?.message_id) {
+      await editTelegramMessage(activeChatId, activeLiveMessage.message_id, notice).catch(() => {});
+    } else if (activeChatId) {
+      await sendTelegramMessage(activeChatId, notice).catch(() => {});
+    }
     return res.status(200).send("handled");
   }
 }
