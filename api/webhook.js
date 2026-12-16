@@ -142,8 +142,43 @@ export default async function handler(req, res) {
 
     let message = update.message;
     let resumedAfterChannelJoin = false;
+    let manualChannelVerification = false;
+
+    // "I Joined — Verify Now" is a fallback when Telegram does not deliver
+    // the channel membership update to the webhook.
+    if (!message && update.callback_query?.data === "verify_channel_membership") {
+      const callback = update.callback_query;
+      const callbackUserId = String(callback.from?.id || "");
+      const callbackChatId = callback.message?.chat?.id;
+      await fetch(`https://api.telegram.org/bot${botToken}/answerCallbackQuery`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ callback_query_id: callback.id, text: "Checking your channel membership…" }),
+        signal: AbortSignal.timeout(10000)
+      }).catch(error => console.error("Could not acknowledge membership button:", error?.message || error));
+
+      const [pending] = await db`SELECT message_payload FROM pending_channel_requests
+        WHERE telegram_id = ${callbackUserId} LIMIT 1`;
+      if (!pending?.message_payload) {
+        if (callbackChatId) await sendTelegramMessage(String(callbackChatId),
+          "There is no pending request to resume. Send your request again after joining the channel.");
+        return res.status(200).send("no_pending_request");
+      }
+      message = pending.message_payload;
+      manualChannelVerification = true;
+    }
+
     if (!message && update.chat_member?.new_chat_member?.user) {
-      const joined = update.chat_member.new_chat_member;
+      const memberUpdate = update.chat_member;
+      const configuredChannel = String((await db`SELECT required_channel_id FROM app_settings WHERE id = 1`)[0]?.required_channel_id || "").trim();
+      const updatedUsername = String(memberUpdate.chat?.username || "").replace(/^@/, "").toLowerCase();
+      const configuredUsername = configuredChannel.replace(/^@/, "").toLowerCase();
+      const channelMatches = configuredChannel &&
+        (String(memberUpdate.chat?.id) === configuredChannel ||
+          (updatedUsername && updatedUsername === configuredUsername));
+      if (!channelMatches) return res.status(200).send("unrelated_chat_member_update");
+
+      const joined = memberUpdate.new_chat_member;
       const joinedUserId = String(joined.user.id);
       const isJoined = ["creator", "administrator", "member"].includes(joined.status) ||
         (joined.status === "restricted" && joined.is_member === true);
@@ -237,9 +272,10 @@ export default async function handler(req, res) {
       try {
         const joined = await isTelegramChannelMember(settings.required_channel_id, telegramId, botToken);
         const joinKeyboard = {
-          inline_keyboard: [[
-            { text: "📢 Join Channel", url: settings.required_channel_url }
-          ]]
+          inline_keyboard: [
+            [{ text: "📢 Join Channel", url: settings.required_channel_url }],
+            [{ text: "✅ I Joined — Verify Now", callback_data: "verify_channel_membership" }]
+          ]
         };
         if (!joined) {
           await db`INSERT INTO pending_channel_requests (telegram_id, message_payload)
@@ -263,11 +299,14 @@ export default async function handler(req, res) {
         await sendTelegramMessage(
           chatId,
           "I couldn't verify channel membership. Please open the channel using the button. If you have already joined, the administrator needs to check that this bot is an administrator of the channel and that the configured channel ID is correct.",
-          { replyMarkup: { inline_keyboard: [[{ text: "📢 Open Channel", url: settings.required_channel_url }]] } }
+          { replyMarkup: { inline_keyboard: [
+            [{ text: "📢 Open Channel", url: settings.required_channel_url }],
+            [{ text: "✅ I Joined — Verify Now", callback_data: "verify_channel_membership" }]
+          ] } }
         );
         return res.status(200).send("channel_check_error");
       }
-      if (resumedAfterChannelJoin) {
+      if (resumedAfterChannelJoin || manualChannelVerification) {
         await db`DELETE FROM pending_channel_requests WHERE telegram_id = ${telegramId}`;
         await sendTelegramMessage(chatId, "✅ Channel membership verified. Continuing your previous request now…", { keyboard: false });
       }
