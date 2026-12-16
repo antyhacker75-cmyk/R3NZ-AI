@@ -103,6 +103,13 @@ export default async function handler(req, res) {
     const update = req.body;
     if (!update || !Number.isInteger(update.update_id)) return res.status(200).send("ignored");
     const db = sql();
+    await db`CREATE TABLE IF NOT EXISTS pending_channel_requests (
+      telegram_id TEXT PRIMARY KEY,
+      message_payload JSONB NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '20 minutes'),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`;
+    await db`DELETE FROM pending_channel_requests WHERE expires_at < NOW()`;
     await db`CREATE TABLE IF NOT EXISTS telegram_bot_config (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       token_ciphertext TEXT NOT NULL,
@@ -135,7 +142,20 @@ export default async function handler(req, res) {
     const claimed = await db`INSERT INTO processed_updates (update_id) VALUES (${update.update_id}) ON CONFLICT DO NOTHING RETURNING update_id`;
     if (!claimed.length) return res.status(200).send("duplicate");
 
-    const message = update.message;
+    let message = update.message;
+    let resumedAfterChannelJoin = false;
+    if (!message && update.chat_member?.new_chat_member?.user) {
+      const joined = update.chat_member.new_chat_member;
+      const joinedUserId = String(joined.user.id);
+      const isJoined = ["creator", "administrator", "member"].includes(joined.status) ||
+        (joined.status === "restricted" && joined.is_member === true);
+      if (!isJoined) return res.status(200).send("not_a_join_event");
+      const [pending] = await db`SELECT message_payload FROM pending_channel_requests
+        WHERE telegram_id = ${joinedUserId} AND expires_at > NOW() LIMIT 1`;
+      if (!pending?.message_payload) return res.status(200).send("no_pending_request");
+      message = pending.message_payload;
+      resumedAfterChannelJoin = true;
+    }
     if (!message?.from || !message.chat) return res.status(200).send("ignored");
 
     const telegramId = String(message.from.id);
@@ -224,9 +244,15 @@ export default async function handler(req, res) {
           ]]
         };
         if (!joined) {
+          await db`INSERT INTO pending_channel_requests (telegram_id, message_payload, expires_at)
+            VALUES (${telegramId}, ${JSON.stringify(message)}::jsonb, NOW() + INTERVAL '20 minutes')
+            ON CONFLICT (telegram_id) DO UPDATE SET
+              message_payload = EXCLUDED.message_payload,
+              expires_at = EXCLUDED.expires_at,
+              created_at = NOW()`;
           await sendTelegramMessage(
             chatId,
-            "Please join our required Telegram channel, then send your message again so I can check your membership.",
+            "Please join our required Telegram channel. I'll automatically continue your pending request once Telegram confirms you've joined. Your request is kept for 20 minutes.",
             { replyMarkup: joinKeyboard }
           );
           return res.status(200).send("channel_required");
@@ -243,6 +269,10 @@ export default async function handler(req, res) {
           { replyMarkup: { inline_keyboard: [[{ text: "📢 Open Channel", url: settings.required_channel_url }]] } }
         );
         return res.status(200).send("channel_check_error");
+      }
+      if (resumedAfterChannelJoin) {
+        await db`DELETE FROM pending_channel_requests WHERE telegram_id = ${telegramId}`;
+        await sendTelegramMessage(chatId, "✅ Channel membership verified. Continuing your previous request now…", { keyboard: false });
       }
     }
 
