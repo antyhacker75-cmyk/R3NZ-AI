@@ -67,6 +67,11 @@ function imageFileId(message) {
 export default async function handler(req, res) {
   let activeChatId = null;
   let activeLiveMessage = null;
+  // These are initialized after the active bot token is loaded, but declared
+  // at handler scope so both nested and outer error handlers can use them.
+  let sendTelegramMessage = null;
+  let editTelegramMessage = null;
+  let selectedModel = null;
   if (req.method !== "POST") return res.status(405).send("Method not allowed");
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
   // Enforce Telegram's webhook secret when configured. If it is absent,
@@ -102,9 +107,9 @@ export default async function handler(req, res) {
     // Bind the selected dashboard token in the actual final parameter position
     // of each Telegram helper. Explicit signatures prevent the token from being
     // mistaken for options, caption, or other optional arguments.
-    const sendTelegramMessage = (chatId, text, options = {}) =>
+    sendTelegramMessage = (chatId, text, options = {}) =>
       sendTelegramMessageWithToken(chatId, text, options, botToken);
-    const editTelegramMessage = (chatId, messageId, text, options = {}) =>
+    editTelegramMessage = (chatId, messageId, text, options = {}) =>
       editTelegramMessageWithToken(chatId, messageId, text, options, botToken);
     const getTelegramFile = fileId =>
       getTelegramFileWithToken(fileId, botToken);
@@ -335,7 +340,7 @@ export default async function handler(req, res) {
       activeLiveMessage = liveMessage;
       let lastEditAt = 0;
 
-      const selectedModel = user?.preferred_model || settings.default_model;
+      selectedModel = user?.preferred_model || settings.default_model;
       const aiRequest = streamFreeModel({
         model: selectedModel,
         systemPrompt: [
@@ -465,7 +470,7 @@ export default async function handler(req, res) {
     console.error("Telegram webhook error:", error?.message || error);
     const notice = "Connection interrupted while processing your request. Please send it again in a moment.";
     let notified = false;
-    if (activeChatId && activeLiveMessage?.message_id) {
+    if (activeChatId && activeLiveMessage?.message_id && typeof editTelegramMessage === "function") {
       try {
         await editTelegramMessage(activeChatId, activeLiveMessage.message_id, notice);
         notified = true;
@@ -473,7 +478,7 @@ export default async function handler(req, res) {
         console.error("Could not replace webhook loading message:", editError?.message || editError);
       }
     }
-    if (!notified && activeChatId) {
+    if (!notified && activeChatId && typeof sendTelegramMessage === "function") {
       await sendTelegramMessage(activeChatId, notice).catch(sendError => {
         console.error("Could not send webhook failure notice:", sendError?.message || sendError);
       });
